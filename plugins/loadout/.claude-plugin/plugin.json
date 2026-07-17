@@ -1,0 +1,23 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "loadout",
+  "version": "0.1.0",
+  "description": "Enable a different set of plugins in each git worktree. One repository, many loadouts.",
+  "author": {
+    "name": "TerryHong97",
+    "url": "https://github.com/TerryHong97"
+  },
+  "homepage": "https://github.com/TerryHong97/loadout",
+  "repository": "https://github.com/TerryHong97/loadout",
+  "license": "MIT",
+  "keywords": [
+    "worktree",
+    "git",
+    "plugins",
+    "workflow",
+    "context"
+  ],
+  "skills": [
+    "./"
+  ]
+}

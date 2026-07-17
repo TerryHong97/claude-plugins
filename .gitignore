@@ -1,0 +1,9 @@
+# Private working context — not for the public repository.
+# Session handoff notes: what was tried, what was wrong, how to work on this.
+context-handoff.md
+
+# eval run output — claude plugin eval writes ./evals/results/<timestamp>/
+evals/results/
+
+# macOS
+.DS_Store

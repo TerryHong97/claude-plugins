@@ -1,0 +1,1330 @@
+# Claude Code 워크트리별 로드아웃 — 개정2판
+
+> 이 문서는 이전 대화의 맥락을 모르는 사람도 논의를 바로 이어갈 수 있도록 작성한 인수인계 문서다.
+> 목표는 하나의 Git 저장소 안에서 워크트리마다 서로 다른 플러그인 조합을 활성화하는 것이다.
+>
+> **개정 이력**
+> - 초판: 최초 구상. 대부분의 전제가 미검증.
+> - 개정판(2026-07-16): 공식 문서·이슈로 전제 검증. 무거운 "프리셋 매니저(A안)"에서 네이티브 `enabledPlugins`에 얹는 얇은 그룹 토글(B′안)로 좁힘.
+> - **개정2판(2026-07-17): 대상 환경(Claude Code Desktop 2.1.211)에서 직접 실측. 개정판의 핵심 전제 셋이 반증되어 메커니즘을 교체했다.** 아래 §2가 이 개정의 이유다.
+> - 개정2판 보정(2026-07-17, 같은 날 후속): **릴리스 경로를 실측**하여 §5.4를 정정했다. 개정2판이 미검증 추정으로 적은 것 둘이 틀렸다(버전 위치 개수, 태그 방식). §3.8이 실측이고 §5.4에 정정 기록이 있다. **핵심 메커니즘(§4)에는 영향이 없다 — 배포 절차만의 문제다.**
+>
+> **명칭:** 2026-07-17 확정. 플러그인·스킬 네임스페이스·항목·정의 파일을 모두 `loadout` 계열로 통일한다(§17).
+
+---
+
+## 0. 요약
+
+1. **로드아웃 = 업무별 플러그인 묶음.** 워크트리마다 다른 묶음을 켠다. 저장소는 하나로 유지한다.
+2. **메커니즘:** 워크트리의 `.claude/settings.json`에 `enabledPlugins`를 `--scope project`로 쓰고, git에서 숨긴다(tracked면 `skip-worktree`, untracked면 `.git/info/exclude`). 팀이 커밋한 원본이 깨끗한 기준선 역할을 한다.
+3. **개정판과 달라진 점:** 개정판은 `settings.local.json`(local 스코프)을 쓰려 했으나, **local은 워크트리별이 아니라 저장소별**이라 격리가 0이었다. 실측으로 반증하고 `project` 스코프로 교체했다. 반증된 전제가 총 넷이다(§2).
+4. **배포:** GitHub 저장소 `TerryHong97/loadout` 하나가 마켓플레이스 `terryhong97`와 플러그인 `loadout`을 담는다 → `loadout@terryhong97`. 개발은 `~/projects/plugins/loadout/plugins/loadout` → `~/.claude/skills/loadout` 심볼릭 링크로 한다(§5.2~5.4).
+
+---
+
+## 1. 무엇을 만드는가
+
+### 1.1 사용 장면
+
+플러그인 10개를 설치해두고, 업무마다 필요한 것만 쓴다.
+
+```
+frontend  = 1, 2, 3        marketing = 1, 4, 5
+backend   = 3, 6, 7        strategy  = 4, 8, 9
+bugfix    = 2, 7, 10
+```
+
+플러그인이 업무 간에 **겹친다**(1번은 frontend·marketing 둘 다, 3번은 frontend·backend 둘 다, 7번은 backend·bugfix 둘 다). 그래서 "1번을 켜냐 끄냐"가 워크트리마다 달라야 한다.
+
+워크트리 14개가 업무 5종에 매핑된다.
+
+```
+frontend  → 워크트리 1, 2
+marketing → 워크트리 3, 4, 5
+backend   → 워크트리 6, 7, 8, 9
+strategy  → 워크트리 10, 11
+bugfix    → 워크트리 12, 13, 14
+```
+
+원하는 경험:
+
+```
+새 세션 (워크트리 체크박스 ON) → 워크트리 생성 → /loadout backend → 작업
+```
+
+### 1.2 로드아웃의 정의
+
+**공개 GitHub에 있는 남이 만든 플러그인 여러 개를 주제별로 골라 이름 붙여 묶은 그룹.** 직접 만든 플러그인 하나가 아니다.
+
+### 1.3 왜 필요한가
+
+확장을 많이 설치하면 모든 세션에 전부 노출된다. 그 결과 (a) 어떤 작업에 어떤 규칙이 적용되는지 불분명해지고, (b) 플러그인 간 지침·훅이 충돌하고, (c) MCP·스킬 메타데이터가 컨텍스트를 잠식하고, (d) 문제 발생 시 원인 추적이 어렵다.
+
+원하는 것은 **논리적 격리**다. 완전한 컨테이너 격리가 아니다(§14).
+
+---
+
+## 2. 개정2판에서 반증된 전제 넷
+
+이 문서의 존재 이유다. 개정판이 "[검증됨]"으로 적었던 것들이 대상 버전에서 틀렸다.
+
+### 2.1 `settings.local.json`은 워크트리별이 아니라 **저장소별**이다
+
+개정판 §4는 `.claude/settings.local.json`을 "디렉터리별(=워크트리별)"로 적었다. **틀렸다.**
+
+Claude Code는 local 스코프를 **git 공용 디렉터리(원본 저장소 루트)** 기준으로 해석한다. 읽기·쓰기 모두 그렇다.
+
+```
+실험 B: 워크트리 안에서, 원본 local=true / 워크트리 local=false  →  결과 true (원본 승)
+실험 D: 워크트리를 저장소 '바깥'에 두고 재확인             →  결과 true (원본 승)
+```
+
+즉 워크트리에 `settings.local.json`을 직접 심어도 **읽히지 않고 무시된다.** 워크트리 14개가 한 파일을 공유한다. 개정판 설계는 격리가 0이었다.
+
+**Claude Code 입장에선 합리적 설계다.** 워크트리는 브랜치 체크아웃일 뿐이고, "내 개인 로컬 설정"은 브랜치를 넘나들며 따라다니는 게 자연스럽다. 다만 이 문서가 원하는 것과 정반대다.
+
+### 2.2 팀이 `enabledPlugins`를 쓸 수 있다
+
+초기 설계는 "팀 설정 = `env`/`permissions`, 내 로드아웃 = `enabledPlugins`"라고 암묵적으로 가정해 충돌이 없다고 봤다. 실제로는 팀이 "우리 프로젝트는 supabase를 켜라"라고 `.claude/settings.json`에 `enabledPlugins`를 넣을 수 있다. 그때 진짜 충돌이 발생하며, **모드와 충돌 정책이 필요하다**(§8.5).
+
+### 2.3 `/reload-plugins`는 데스크톱에 없다
+
+개정판 §0은 "[검증됨] `/reload-plugins`가 세션 중 플러그인·스킬·에이전트·훅·MCP·LSP를 다시 로드"라고 적었다. **데스크톱에는 그 명령이 없다.**
+
+```
+바이너리 정의: { type: "local", name: "reload-plugins", ... }
+                      ↑ 터미널 CLI 전용
+사용자 실행 결과: "/reload-plugins isn't available in this environment."
+```
+
+실측 결과는 이렇다:
+
+| 대상 | 반영 방식 |
+|---|---|
+| **스킬** | **자동. 아무 명령도 필요 없음** |
+| **MCP 서버** | **반영 안 됨 → 세션 재시작 필요** |
+| **새 플러그인 추가**(디렉터리 신규 생성) | 다음 세션 |
+
+증거: `superpowers`를 `--scope local`로 켠 뒤 아무 명령 없이 `Skill` 호출이 성공했고(캐시 경로까지 출력됨), 같은 시점 `vercel`을 켰지만 `ToolSearch("vercel")`이 `No matching deferred tools found`를 반환했다.
+
+### 2.4 워크트리는 자동 생성되지 않는다 — 선택이다
+
+개정판 §0은 "Desktop이 세션마다 Git 워크트리를 자동 생성 | [검증됨] | **항상 켜져 있고 끄는 설정이 없다**"라고 적었다. **틀렸다.**
+
+```
+$ claude --help
+  -w, --worktree [name]    Create a new git worktree for this session (optionally specify a name)
+                           ^^^^^^ 플래그를 줘야 생긴다
+
+바이너리: "Git worktree configuration for --worktree flag."
+          "worktree": { // Optional, only present when in a --worktree session
+```
+
+**CLI는 `-w` 플래그, 데스크톱은 세션 생성 시 체크박스를 켜야 워크트리가 만들어진다.** 켜지 않으면 그 폴더에서 제자리 실행된다. 개정판은 아마 이슈 트래커의 불만글을 근거로 삼았는데, 특정 상황이나 옛 버전 얘기였던 것으로 보인다.
+
+**핵심 설계에는 영향이 없다.** `project` 스코프는 워크트리든 아니든 **디렉터리별**로 해석되므로, 워크트리가 자동이냐 선택이냐는 로드아웃 동작과 무관하다. 사용자가 워크트리를 만들면 그 워크트리에 로드아웃이 걸리고, 안 만들면 그 폴더에 걸린다.
+
+**영향받는 것은 개발 구조뿐이다.** 개정판 §8.1은 "dev 폴더를 git 저장소로 만들면 데스크톱이 워크트리를 만들어 수정이 안 보인다"며 `git init`을 미루라고 했는데, **체크박스를 안 켜면 그만이다. `git init`을 해도 된다**(§5.2).
+
+---
+
+## 3. 실측 결과 총람
+
+대상: **Claude Code Desktop 2.1.211 (macOS arm64)**
+
+### 3.1 설정 스코프
+
+| # | 실험 | 결과 |
+|---|---|---|
+| A | 평범한 폴더, 유저=false / 로컬=true | 로컬 승 → **개정판 "함정 1"은 미재현** |
+| B | 워크트리 안, 원본 local=true / 워크트리 local=false | **원본 승** |
+| D | 저장소 **바깥** 워크트리로 B 재확인 | **원본 승** (경로 중첩 무관) |
+| C | 워크트리 안, 원본 project=false / 워크트리 project=true | **워크트리 승** |
+| F | 원본 local=false / 워크트리 project=true | **원본 local 승** (`local > project`) |
+| G | 워크트리에서 `enable --scope project` | **워크트리** `.claude/settings.json`에 기록 |
+
+**결론:** `project` 스코프만 워크트리별로 해석된다. `local`은 저장소 전역이며 `project`를 이긴다.
+
+### 3.2 git 동작
+
+| # | 실험 | 결과 |
+|---|---|---|
+| E | 워크트리 project 파일 + `.git/info/exclude` | `git status` 깨끗, 설정은 정상 반영 |
+| — | `.git/info/exclude` 한 곳 → 워크트리 3개 | 전부 적용 (워크트리는 자기 `info/exclude`가 없음) |
+| — | tracked 파일에 `exclude`/`gitignore` 적용 | **무효** (`--others` = untracked 전용) |
+| — | `update-index --skip-worktree` | `H` → `S`, `status` 조용, `add -A`에 안 담김, tracked 유지 |
+| — | index 파일 위치 | `.git/index`, `.git/worktrees/<name>/index` → **워크트리별** |
+| — | 워크트리마다 다른 비트 | 메인 `S`, wt-fe `S`, wt-be `H` → 독립 |
+| I | exclude **없이** `add -A` + 병합 | 로드아웃이 커밋에 딸려가고 병합 거부 |
+| J | exclude 없이 메인에 파일이 없을 때 병합 | **조용히 성공** → tracked화 → 이후 새 워크트리가 물려받음 |
+| H(=expH) | exclude **있음**: `add -A` + 병합 + 워크트리 삭제 | 커밋에 `api.ts`만, 메인 무오염, 삭제 성공 |
+| Q | untracked(exclude) 상태에서 팀이 그 파일을 처음 커밋 → merge | **경고 없이 로드아웃 증발** (ignored는 "없는 것"으로 취급) |
+| caseA/B | untracked vs ignored 파일이 merge로 덮일 때 | untracked → **막힘** / ignored → **조용히 덮임** |
+| N | skip-worktree로 팀 설정 위에 로드아웃 얹기 | 공존 ✔, `status` 조용, 커밋 무오염 |
+| B1 | skip-worktree 상태에서 팀이 그 파일 수정 → merge | **막힘** (안전장치) |
+| B2 | 팀이 그 파일을 삭제 → merge | **막힘** |
+| L | skip-worktree 상태에서 `settings.json`이 다른 브랜치로 checkout | **막힘** |
+| L2 | `settings.json`이 같은 브랜치로 checkout | **통과, 로드아웃 유지** |
+| — | 메인 깨끗 + 워크트리에만 로드아웃 → `git pull` | **성공** (메인이 병합 창구 역할) |
+| — | 복구 4단계(비트 끄기 → checkout → merge → 재적용) | 팀 설정 v2 + 로드아웃 둘 다 온전 |
+
+### 3.3 CLI 동작
+
+| 확인 | 결과 |
+|---|---|
+| `claude plugin install` 기본 스코프 | **`user`** — 그리고 **install = enable** (파일에 `true`가 쓰임) |
+| 없는 플러그인 `enable` | **검증 없이 통과** (`✔ Successfully enabled plugin: 존재하지않는플러그인`) |
+| `enable`의 파일 편집 방식 | **비파괴 병합** (팀의 `env`/`permissions`, 커스텀 `_loadout` 키 전부 보존) |
+| 미지의 키(`_loadout`) | **Claude Code가 무시** — 에러 없음 |
+| 로드아웃 전환 시 `enable`만 반복 | **누적됨** (backend 3,6,7 → marketing 1,4,5 하면 1,3,4,5,6,7) |
+| 팀 원본 조회 | `git show HEAD:.claude/settings.json` — 파일을 덮어써도 항상 가능 |
+
+### 3.4 비용·환경
+
+| 항목 | 값 |
+|---|---|
+| `superpowers`(플러그인 1 + 스킬 14) always-on 토큰 | **~715 tok/세션** (스킬당 ~30~80, 본문은 호출 시에만) |
+| `claude plugin list --json` 실행 | **0.180초** |
+| JSON 파일 3개 직접 파싱 | **0.016초** (11배 빠름) |
+| 훅의 모델 컨텍스트 비용 | **0** (`harness-only — no model context cost`) |
+| 훅 입력 | `cwd`, `git_worktree`, `session_id`, `transcript_path` |
+| 플러그인 자기 경로 | `${CLAUDE_PLUGIN_ROOT}` (그 외 `CLAUDE_PROJECT_DIR`, `CLAUDE_SKILL_DIR`) |
+| `claude plugin init <name>` | `~/.claude/skills/<name>/` 스캐폴드 → `<name>@skills-dir`로 **다음 세션에** 자동 로드 |
+| MCP 보유 플러그인 (사용자 환경) | `supabase`, `vercel` 2개. 나머지 5개는 스킬/훅만 |
+
+### 3.5 스킬 매칭·listing
+
+| 항목 | 값 |
+|---|---|
+| 매칭 대상 | **`description`** ("this string is what Claude matches the user's request against") — 이름이 아님 |
+| 매칭 시 동작 | **BLOCKING REQUIREMENT** — 매칭되면 다른 응답보다 먼저 강제 호출 |
+| `skillListingMaxDescChars` | 기본 **1536자**. 넘으면 잘림 |
+| `skillListingBudgetFractionI` | 기본 **0.01** (컨텍스트의 1%). 넘으면 description이 짧아짐 |
+| `computeSkillListingDelta` | **스킬 목록은 델타로만 전송된다** — 알림이 안 와도 실제로는 반영돼 있을 수 있음 |
+| `skillOverrides` (설정) | per-skill listing 제어: `name-only` / `user-invocable-only` / `off` |
+| `disable-model-invocation` (frontmatter) | "is user-invocable only" + "workers cannot invoke it via the Skill tool" + **"keeps /name"** |
+| 캐시 내 `disable-model-invocation` 사용례 | **0건** (반대쪽 `user-invocable: false`는 codex가 사용 중) |
+| `CLAUDE_PLUGIN_DATA` 경로 안정성 | **불안정.** 마켓플레이스가 바뀌면 데이터가 고아가 됨 (사용자 환경에 3건 존재) |
+
+### 3.6 `skills-dir` 플러그인
+
+| 확인 | 결과 |
+|---|---|
+| 스킬 디렉터리 **심볼릭 링크** | **작동.** `~/.claude/skills/linktest` → 외부 경로 → `linktest@skills-dir \| enabled=True \| installPath=~/.claude/skills/linktest` |
+| 기본 활성화 상태 | **`enabled=True`.** 유저 `settings.json`에 등록하지 않아도 켜진다 |
+| `project` 스코프에서 끄기 | **가능.** `claude plugin disable linktest@skills-dir --scope project` → `false` 기록 → `enabled=False`. **§10의 위험이 실재한다** |
+
+### 3.7 워크트리 생성 방식 · 심볼릭 링크 상호작용
+
+| 확인 | 결과 |
+|---|---|
+| 워크트리 생성 | **선택.** `-w, --worktree [name]` 플래그 / 데스크톱 체크박스. **자동 아님** |
+| 워크트리 편집 → 링크 반영 (미커밋) | 링크는 옛 내용 (링크가 메인을 가리키므로) |
+| 워크트리 편집 → **커밋 후** | 여전히 옛 내용 (메인 브랜치가 안 바뀜) |
+| 워크트리 편집 → **메인에 병합 후** | **반영됨** ✔ — 정상적인 git 흐름 |
+| 링크를 워크트리로 옮기면 | **즉시 반영** ✔ |
+| 워크트리 없이 브랜치만 전환 | **즉시 반영** ✔ (같은 디렉터리) |
+
+### 3.8 릴리스·배포 (2026-07-17 추가 실측)
+
+개정2판 §5.4는 릴리스 절차를 **실측 없이** 적었고 둘이 틀렸다. 참조 사례 `openai-codex`가 `~/.claude/plugins/marketplaces/openai-codex`에 clone되어 있어 실물로 확인했다.
+
+#### 배포 경로
+
+| 확인 | 결과 |
+|---|---|
+| clone된 마켓플레이스의 git 상태 | `HEAD` = `origin/main` = `v1.0.4` 태그, **브랜치는 `main`으로 체크아웃**(detached 아님) |
+| → 함의 | **태그를 골라 받는 게 아니라 `main`을 받는다. 배포 = `main`에 push** |
+| `installPath` 형식 | `cache/<마켓플레이스>/<플러그인>/<버전>` — **버전이 경로에 들어감** |
+| `gitCommitSha` | `installed_plugins.json`에 기록됨 — **실제로 뭘 받았는지의 진실** |
+| `version` 없는 플러그인 | `frontend-design`·`feature-dev`가 `version: "unknown"`으로 **정상 작동 중** → **version은 필수가 아니다** |
+| 마켓플레이스 등록 키 | 저장소 이름이 아니라 `marketplace.json`의 `name` (`codex-plugin-cc` → `openai-codex`) |
+
+**결론: `version`은 배포를 통제하지 않는다. 캐시 디렉터리 이름이자 사람용 라벨이다.** 업데이트 판단은 git이 한다.
+
+#### `claude plugin tag` — 개정2판에 없던 명령 (실행 확인)
+
+```
+$ claude plugin tag --dry-run <플러그인경로>
+Plugin:  codex
+Version: 1.0.4 (from plugin.json)                              ← ① 여기서 읽고
+Marketplace entry: plugins[0] in .../marketplace.json (version: 1.0.4)  ← ② 여기와 대조
+Tag:     codex--v1.0.4
+
+✔ Dry run — would create tag codex--v1.0.4 at HEAD in <저장소루트>
+  git tag -a codex--v1.0.4 -m "codex 1.0.4"
+  git push origin refs/tags/codex--v1.0.4
+```
+
+| 확인 | 결과 |
+|---|---|
+| 태그 형식 | **`{name}--v{version}`** (`v1.0.4`가 아님) |
+| 대조 대상 | `plugin.json.version` ↔ `marketplace.json plugins[N].version` — **딱 2곳** |
+| **`metadata.version`** | **★ 대조하지 않는다** — 출력에 언급조차 없음 |
+| 경로 인자 | 플러그인 디렉터리를 주면 **저장소 루트를 자동 탐색**해 거기에 태그를 만듦 |
+| 옵션 | `--dry-run` / `--push` / `--remote` / `-m "... %s ..."` / `-f`(더티·중복 검사 건너뜀) |
+| 기본 안전장치 | 더티 워킹트리·태그 중복을 검사(`-f`로만 우회) |
+
+**즉 네이티브가 §16의 "버전 두 곳" 리스크를 대신 막아주되, 3번째 자리(`metadata.version`)는 사각지대다.**
+
+#### `claude plugin validate` — 개정2판에 없던 명령 (실행 확인)
+
+```
+$ claude plugin validate --strict <플러그인경로>   → ✔ Validation passed
+$ claude plugin validate --strict <저장소루트>     → ✔ Validation passed  (마켓플레이스 매니페스트로 인식)
+```
+
+같은 명령이 인자에 따라 **플러그인 매니페스트/마켓플레이스 매니페스트를 알아서 구분**한다. `--strict`는 "unrecognized fields, missing metadata"를 에러로 올린다 — **CI용으로 설계된 플래그**다.
+
+#### 그 외 새로 발견한 명령
+
+| 명령 | 용도 |
+|---|---|
+| `claude plugin eval [target]` | **네이티브 eval 러너.** `evals/**/case.yaml` 또는 `evals/**/prompt.md` + `graders/*.md`. 플러그인 이름·경로·`plugin@marketplace` 전부 해석하고 **no-plugin 기준선 arm을 자동 추가** |
+| `claude plugin details <name>` | 컴포넌트 인벤토리 + **투사 토큰 비용** (§5.6의 715 tok 같은 수치를 직접 뽑는 용도) |
+| `claude plugin update <plugin>` | `--scope` 지원. **"restart required to apply"** — §2.3과 일치 |
+| `marketplace add --sparse <paths...>` | 모노레포용 sparse-checkout |
+| `marketplace add --scope` | user(기본)/project/local |
+
+#### 참조 사례 `openai-codex`의 실제 운영 (실물)
+
+```
+.claude-plugin/marketplace.json      metadata.version + plugins[0].version  ← 2곳
+plugins/codex/.claude-plugin/plugin.json   version                          ← 1곳
+package.json / package-lock.json     version, packages[""].version          ← 2곳 (npm 겸업)
+scripts/bump-version.mjs             5곳을 한 번에 set + --check 모드
+.github/workflows/pull-request-ci.yml   pull_request 트리거, npm ci → npm test → npm run build
+                                        액션을 SHA로 못박음 (공급망 방어)
+git tag                              v1.0.4  ← ★ codex--v1.0.4 가 아니다
+```
+
+**codex는 `claude plugin tag`를 쓰지 않는다.** npm 패키지를 겸해서 npm 관례(`v1.0.4`)를 따르고, 대신 자체 `bump-version.mjs --check`를 CI에서 돌린다. **loadout은 npm 패키지가 아니므로 네이티브를 쓰는 편이 낫다** — 검증이 딸려온다.
+
+#### 미검증 (추론이며 실행으로 확인하지 않았다)
+
+- **`version`을 안 올리고 push하면 캐시가 꼬이는가** — `installPath`에 버전이 들어간다는 사실에서 나온 추론일 뿐이다. 같은 경로에 새 코드가 들어갈 때 덮어쓰는지·건너뛰는지 확인하지 않았다.
+- **`marketplace update`가 `git pull`인가** — `.git`이 있고 `lastUpdated`가 기록된다는 관찰에서 나온 추론이다. 얕은 clone인지, 강제 리셋인지, 로컬 변경이 있으면 어떻게 되는지 미확인.
+- **`validate --strict`가 `_loadout` 같은 미지의 키를 잡는가** — 대상이 매니페스트이지 `settings.json`이 아니므로 무관할 가능성이 높지만 확인하지 않았다.
+
+### 3.9 매니페스트 스키마 · 컴포넌트 로딩 (2026-07-17 뼈대 실측)
+
+근거: `claude plugin <sub> --help` 전수, `claude plugin init` 스캐폴드 실물, 바이너리의 Zod 정의와 validate 로직, 그리고 실제 뼈대를 만들어 `validate --strict`·`details`를 돌린 결과.
+
+#### 매니페스트 스키마
+
+**`marketplace.json`** (바이너리 Zod 정의 `zEe`):
+
+| 필드 | 필수 | 비고 |
+|---|---|---|
+| `name` | **필수** | 등록 이름. 저장소 이름과 무관 |
+| `owner` | **★ 필수** | `{ name(필수), email?, url? }`. **이메일 대신 `url`로 GitHub 프로필을 줄 수 있다** |
+| `plugins` | **필수** | 엔트리 배열 |
+| `$schema` | 선택 | "ignored at load time" — 에디터 자동완성용 |
+| `version` | 선택 | "Marketplace manifest version" |
+| `description` | 선택 | |
+| `metadata` | 선택 | `{ pluginRoot?, version?, description? }`. `pluginRoot` = 상대 source의 기준 경로 |
+| `forceRemoveDeletedPlugins` | 선택 | 마켓플레이스에서 빠진 플러그인을 자동 제거 |
+| `renames` | 선택 | **`{ 옛이름: 새이름 \| null }`** — 플러그인 개명 마이그레이션 체인 |
+
+**`plugin.json`** — 유효 필드는 `cwc-makers`가 `--strict`를 통과하는 것으로 실증했다: `name`, `version`, `description`, `author`, `homepage`, `repository`, `license`, `keywords`, `skills`, `hooks`, `agents`, `commands`, `mcpServers`, `binaries`, `experimental`.
+
+| 확인 | 결과 |
+|---|---|
+| **`$schema` URL** | **★ 404다.** `https://anthropic.com/claude-code/plugin.schema.json`은 실재하지 않는다. 스캐폴드가 넣지만 아무 값이 없다 |
+| 마켓플레이스 엔트리 **전용** 필드 | `category`, `source`, `tags`, `strict`, `id`, `relevance` — **plugin.json에 넣으면 "belongs in the marketplace entry" 경고** |
+| `source` 경로 해석 | **마켓플레이스 루트 기준**(`.claude-plugin/`을 담은 디렉터리). marketplace.json 위치 기준이 아니다 |
+| 플러그인 루트의 `CLAUDE.md` | **로드되지 않는다.** validate가 "use a skill instead" 경고 |
+| `skills[]` 항목 | **디렉터리**여야 한다. `SKILL.md` 파일을 가리키면 에러 |
+| 이름 규칙 | kebab-case 아니면 경고. Claude Code는 받지만 **Claude.ai 마켓플레이스 sync가 요구**. `loadout`은 통과 |
+| `binaries` | `{ basename: { sha256 } }` — 설치 시 fetch. 개수 상한 있음 |
+| `experimental` | `themes`, `monitors`, `outputStyles`, `evals`, `syntaxHighlighting`. 최상위 선언은 deprecated |
+
+**`relevance`(마켓플레이스 엔트리 전용) — 플러그인 추천 신호:**
+
+```
+relevance: { topic, signals: { cli(≤10), hosts(≤20, 소문자 호스트명),
+                               filesRead(≤10, glob "**/*.tf"),
+                               manifestDeps(≤10, {file, pattern} 정규식),
+                               cwd(≤10, glob) } }   // 최소 하나 필수
+```
+
+**loadout에는 쓰지 않는다.** 로드아웃은 특정 기술 스택이 아니라 **어느 저장소에서든** 떠야 하므로 추천 신호가 성립하지 않는다.
+
+#### 컴포넌트 로딩
+
+| 확인 | 결과 |
+|---|---|
+| `skills/` 하위 디렉터리 | **자동 스캔된다.** plugin.json에서 `skills` 필드를 통째로 지워도 `apply`가 잡혔다 |
+| `skills: ["./"]` | 루트 `SKILL.md` 등록용. `claude plugin init`이 넣는 표준 |
+| **루트 `SKILL.md` 로드** | **된다** — 스킬 리스팅에 description이 그대로 출현 |
+| **`details`의 인벤토리·토큰 투사** | **★ 루트 `SKILL.md`를 누락한다.** 하위 스킬만 세고, 루트는 always-on 계산에 안 들어간다 |
+| `details`가 캐시인가 | **아니다. 실시간이다** (`apply`를 치우면 즉시 `Skills (0)` / `~0 tok`) |
+| **skills-dir 링크 플러그인 인식** | **세션 재시작 없이 즉시** `claude plugin list`와 **스킬 리스팅 양쪽에 출현**. `enabled=true`(§3.6 재확인) |
+
+**`details`로 토큰 예산을 재면 루트 스킬만큼 과소평가된다**(§5.6). 도구가 틀린 게 아니라 무엇을 세는지 알고 써야 한다.
+
+#### 훅 구조 — 스캐폴드 실물 (§5.2 정정 근거)
+
+```
+hooks/hooks.json                     ← 선언
+hooks-handlers/on-session-start.ts   ← 핸들러 (별도 디렉터리)
+```
+
+```json
+{ "hooks": { "SessionStart": [ { "hooks": [
+  { "type": "command",
+    "command": "bun ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/on-session-start.ts" } ] } ] } }
+```
+
+스캐폴드 주석이 대안을 알려준다: **"Swap 'bun' for 'node' or 'python3' if your users' environment lacks bun."** loadout은 `python3`을 쓴다(§9.1이 JSON 4개 파싱이므로).
+
+#### CLI 옵션 — `--help` 전수에서 나온 것
+
+| 확인 | 결과 |
+|---|---|
+| **`enable`/`disable`의 `--scope` 기본값** | **★ `auto-detect`** — `install`의 `user`와 다르다. **`bin/loadout`은 반드시 `--scope project`를 명시해야 한다** |
+| `disable -a, --all` | **실재한다** (§14.2 2번의 그 옵션) |
+| `list --available` | 마켓플레이스의 미설치 플러그인까지. `--json` 필수 |
+| `validate` | 인자에 따라 플러그인/마켓플레이스 매니페스트를 **자동 구분**. 디렉터리를 주면 알아서 찾는다 |
+| **`validate`의 버전 교차 검증** | **★ 엔트리 version ↔ plugin.json version을 대조하고, 어긋나면 경고한다.** 메시지가 우선순위까지 알려준다 — **"At install time, plugin.json wins (calculatePluginVersion precedence) — the entry version is silently ignored"** |
+| `eval --ablation with-without` | **no-plugin 기준선 arm을 자동 추가해 점수 delta를 보고**. 플러그인 이름으로 타겟하면 기본값 |
+| `eval` 기타 | `--threshold`(CI exit 1), `--judge-model`(기본 haiku), `--runs`(기본 3), `--report`/`--publish-report`, `--max-cost-usd`, `--tag`/`--case` 필터 |
+| `eval init` | **인터뷰로 eval 스위트를 작성해준다.** `--bare`는 빈 템플릿 |
+
+**`validate`도 버전을 대조한다는 것이 §5.4.1을 바꾼다** — 검증자가 `tag` 하나가 아니라 둘이다. 그리고 **`plugin.json`이 이긴다**는 우선순위가 확정됐다: 엔트리 version은 표시용이고, 어긋나도 설치는 plugin.json을 따른다. **`metadata.version`이 사각지대라는 §5.4.1의 결론은 그대로다**(둘 다 안 본다).
+
+---
+
+## 4. 핵심 메커니즘
+
+### 4.1 왜 `project` 스코프인가
+
+`project`만 워크트리별로 해석되기 때문이다(§3.1). 개정판이 `project`를 배제한 이유는 "커밋되어 팀에 전파된다"였는데, **그 진단이 부정확했다.**
+
+```
+개정판의 진단:  "settings.json 은 파일 종류가 문제다"        → 배제
+실제 원인:      "커밋되면 문제다"                            → 커밋만 안 하면 됨
+```
+
+**파일 종류**와 **커밋**은 분리 가능한 두 가지다. 워크트리는 각자 별개의 작업 디렉터리이므로, 커밋하지 않은 `.claude/settings.json`은 그 워크트리 밖으로 나갈 경로가 없다.
+
+### 4.2 git의 두 칸 — 이 설계의 토대
+
+git은 파일을 먼저 **두 칸**으로 나눈다.
+
+```
+[tracked]     커밋에 들어있는 파일. git이 책임지고 관리
+[untracked]   커밋에 없는 파일. git 입장에선 남의 물건
+                └─ 그중 "보고도 못 본 척할 것" = [ignored]
+```
+
+**`ignored`는 `untracked`의 하위 분류다.** 판정 순서가 전부를 설명한다:
+
+```
+1. 이 파일이 index(추적 목록)에 있나?
+     있다  → tracked. 끝. ignore 규칙은 쳐다보지도 않는다.
+     없다  → 2번으로
+2. ignore 규칙에 걸리나?
+     걸림   → ignored (!!)
+     안걸림 → untracked (??)
+```
+
+`.gitignore`와 `.git/info/exclude`는 **1번에서 이미 끝난 파일에는 개입할 수 없다.** `.git/info/exclude`의 첫 줄이 스스로 밝힌다:
+
+```
+# git ls-files --others --exclude-from=.git/info/exclude
+                ^^^^^^^^  untracked 전용
+```
+
+**그래서 두 모드가 필요하다.** 하나의 도구로는 두 칸을 못 덮는다.
+
+### 4.3 두 모드
+
+| `.claude/settings.json` 상태 | 숨기는 수단 | 이유 |
+|---|---|---|
+| **untracked** (팀이 그 파일을 안 씀) | `.git/info/exclude`에 한 줄 | exclude는 untracked 전용이고, 이 파일이 딱 그것 |
+| **tracked** (팀이 커밋함) | `git update-index --skip-worktree` | exclude가 무효. index 비트만이 유일한 수단 |
+
+**`skip-worktree`가 하는 일:** index의 파일 플래그를 `H`→`S`로 바꾼다. 뜻은 "이 파일에 대해서는 작업 디렉터리를 읽지 말고 index에 적힌 걸 진실로 여겨라."
+
+```
+$ git update-index --skip-worktree .claude/settings.json
+$ git ls-files -v .claude/settings.json
+S .claude/settings.json          ← H 에서 바뀜
+$ git status                     ← 조용
+$ git add -A && git diff --cached --name-only   ← 아무것도 안 담김
+
+$ cat .claude/settings.json      # [1] 작업 디렉터리 — 로드아웃 있음
+$ git show :.claude/settings.json # [2] index — 로드아웃 없음
+  → 둘은 여전히 다르다. 파일도 여전히 tracked다. git이 '비교를 안 할 뿐'이다.
+```
+
+**왜 워크트리별로 걸리나:** 비트는 파일이 아니라 **index**에 저장되고, index는 워크트리마다 물리적으로 별개 파일이다.
+
+```
+.git/index                   ← 메인
+.git/worktrees/wt-fe/index   ← wt-fe 전용
+.git/worktrees/wt-be/index   ← wt-be 전용
+```
+
+**대비:** Claude Code는 local 설정을 찾을 때 git 공용 디렉터리 **한 곳**을 본다(공유 → 로드아웃엔 재앙). git은 index를 워크트리마다 **따로** 만든다(개별 → 로드아웃을 살림). 그리고 `.git/info/exclude`는 다시 공용인데, 이건 **모든 워크트리에 같아야 하므로 오히려 축복**이다.
+
+### 4.4 기준선 = 팀 원본
+
+`skip-worktree`로 파일을 덮어써도 **커밋된 원본은 git 안에 그대로 있다.**
+
+```bash
+$ git show HEAD:.claude/settings.json
+```
+
+이 하나가 세 가지를 가능하게 한다:
+
+1. **로드아웃 전환 시 누적 방지** — 적용 전에 `git checkout .claude/settings.json`으로 팀 원본 복원 후 로드아웃 적용. (실측: 누적 6개 → 리셋 → 정확히 1,4,5)
+2. **충돌 정책** — 팀이 `false`로 막은 목록을 읽어 존중할 수 있다.
+3. **출처 분해** — `save` 시 "팀이 켠 것"과 "내가 켠 것"을 구분한다.
+
+**따라서 별도 상태 파일이 필요 없다.** 개정판 §9의 "모든 로드아웃의 합집합을 계산해 false로 쓰기" 로직도 불필요하다.
+
+### 4.5 `_loadout` 메타데이터
+
+Claude Code는 `settings.json`의 미지의 키를 무시하고, `claude plugin enable`은 그 키를 보존한다(§3.3). 따라서 **`settings.json` 자체가 상태 기록소**가 된다.
+
+```json
+{
+  "env": { "TEAM": "yes" },                     // 팀 것, 손 안 댐
+  "permissions": { "deny": ["Bash(rm -rf*)"] }, // 팀 것, 손 안 댐
+  "enabledPlugins": { ... },                    // 로드아웃 결과
+  "_loadout": {                                 // 내 메타데이터
+    "preset": "backend",
+    "extra": ["vercel@claude-plugins-official"],
+    "mode": "exclusive",
+    "onConflict": "team"
+  }
+}
+```
+
+별도 파일이 아니므로 워크트리와 생사를 같이한다. 그리고 세 가지를 정확하게 만든다:
+
+- `status`가 출처별로 보고할 수 있다
+- **조용한 증발 감지가 확실해진다** — `_loadout` 키의 유무가 명확한 마커
+- `save`가 로드아웃/extra를 구분해 추출할 수 있다
+
+### 4.6 우선순위 사슬
+
+```
+user  <  project  <  local
+         (워크트리별)  (저장소 전역)
+```
+
+**함의:** 저장소 루트의 `settings.local.json`에 `enabledPlugins`가 있으면 **모든 워크트리의 로드아웃을 무력화한다**(실험 F). 반드시 비어 있어야 한다.
+
+**불변식:** 유저 스코프는 항상 OFF. 그래야 "로드아웃에 적은 것만 켜진다"가 성립한다. (실측: 유저 전부 false일 때, 워크트리 파일에 `true`만 3개 적어도 정확히 3개만 켜짐. `false` 명시 불필요.)
+
+---
+
+## 5. 아키텍처
+
+### 5.1 파일 배치
+
+```
+~/.claude/skills/loadout/              ← 플러그인. loadout@skills-dir 로 자동 로드
+    .claude-plugin/plugin.json         ← { "name": "loadout", "skills": ["./"] }
+    SKILL.md                           ← 루트
+    skills/<각 동작>/SKILL.md          ← loadout:apply, loadout:save, ...
+    hooks/                             ← SessionStart (플러그인 내장)
+    bin/loadout                        ← 실행 스크립트
+~/.claude/loadout/loadouts.json        ← 로드아웃 정의 (저장소와 무관한 '내 업무 분류')
+```
+
+**왜 유저 스코프인가:** 로드아웃은 "내 업무 분류"이지 "이 프로젝트의 속성"이 아니다. 저장소 안에 두면 저장소마다 달라지고 커밋 위험이 생긴다. 유저 스코프에 두면 **어느 워크트리·어느 저장소에서든 `/loadout`이 뜬다.**
+
+**왜 `CLAUDE_PLUGIN_DATA`를 쓰지 않는가:** 플러그인 데이터의 네이티브 관례는 `~/.claude/plugins/data/<플러그인>-<마켓플레이스>/`이고 `${CLAUDE_PLUGIN_DATA}`가 그 경로를 준다. **그러나 마켓플레이스가 바뀌면 경로가 바뀌어 옛 데이터가 고아가 된다.** 사용자 환경에서 이미 3건 발생했다:
+
+```
+~/.claude/plugins/data/
+    superpowers-inline / superpowers-claude-plugins-official   ← 둘로 갈라짐
+    vercel-inline      / vercel-claude-plugins-official
+    codex-inline       / codex-openai-codex
+```
+
+`loadout@skills-dir`로 개발하다 `loadout@내마켓플레이스`로 배포하는 순간 로드아웃 정의가 사라진 것처럼 보인다.
+
+**구분 기준:** `CLAUDE_PLUGIN_DATA`는 **플러그인이 만든 캐시·상태**(사라져도 재생성됨)용이다. `loadouts.json`은 **사용자가 만든 자산**(사라지면 안 됨)이다. 후자는 플러그인 ID와 무관한 고정 경로에 둔다.
+
+### 5.2 저장소 레이아웃 — 오픈소스 배포 전제
+
+**목표: GitHub에 배포하고 오픈소스 제품처럼 유지·보수한다.**
+
+`openai/codex-plugin-cc`의 구조를 참조한다(실측). **저장소 하나가 마켓플레이스 하나를 담고, 그 안에 플러그인이 들어간다.**
+
+```
+~/projects/
+    some-app/  another-app/  ...           ← 일반 프로젝트들
+    plugins/                               ← 플러그인 프로젝트를 모으는 분류 폴더
+                                             (git repo 아님. 단순 디렉터리)
+        loadout/                           ← ★ 저장소 루트 = 작업 시작 디렉터리
+                                             GitHub: TerryHong97/loadout
+            .claude-plugin/marketplace.json    ← { "name": "terryhong97",
+                                                   "plugins": [{ "name": "loadout",
+                                                                 "source": "./plugins/loadout" }] }
+            plugins/loadout/               ← ★ 실제 플러그인. 링크 대상
+                .claude-plugin/plugin.json ← name·version·license·keywords·skills:["./"]
+                SKILL.md                   ← 루트 (모델 호출 허용)
+                skills/apply/SKILL.md      ← disable-model-invocation: true
+                skills/… (12개)            ← 이 디렉터리는 자동 스캔됨 (§3.9)
+                hooks/hooks.json           ← 훅 '선언' (§3.9 — 스캐폴드 표준)
+                hooks-handlers/session-start.py  ← 훅 '핸들러' (별도 디렉터리)
+                bin/loadout                ← 엔진 스크립트
+            tests/                         ← bin/loadout 단위 테스트 (셸)
+            evals/                         ← 스킬 의도 판정 (claude plugin eval — §5.4.2)
+            docs/DESIGN.md                 ← 이 문서
+            README.md  LICENSE  CHANGELOG.md
+            .github/workflows/             ← CI. validate --strict + tag --dry-run + tests
+                                             (첫 릴리스 이후 — §5.4.2)
+        <다음 플러그인>/                    ← 나중에 도구가 늘면 여기 나란히
+```
+
+**`plugins/` 두 개가 다른 것이다.** 바깥 `~/projects/plugins/`는 **로컬 분류 폴더**로 git과 무관하며 GitHub에 올라가지 않는다. 안쪽 `loadout/plugins/loadout/`은 **저장소 내부 구조**로 `marketplace.json`의 `source`가 가리키는 곳이다(codex의 `plugins/codex`와 같은 관례).
+
+**이름 4개는 서로 무관하다.** 각 층이 자기 JSON에 자기 이름을 적는다. 경로는 이름과 아무 관계가 없다.
+
+```
+GitHub 저장소   TerryHong97/loadout        ← 주소 (clone 대상)
+  └ 마켓플레이스  terryhong97              ← marketplace.json 의 "name"
+      └ 플러그인   loadout            ← plugin.json 의 "name"
+          └ 스킬   loadout:apply      ← SKILL.md 의 "name"
+
+최종 ID: loadout@terryhong97   = <플러그인>@<마켓플레이스>
+```
+
+참조 사례에서 넷이 전부 다르다는 것이 확인된다: 저장소 `openai/codex-plugin-cc` / 마켓플레이스 `openai-codex` / 플러그인 `codex` / 경로 `plugins/codex` → `codex@openai-codex`.
+
+`claude plugin marketplace add TerryHong97/loadout`을 실행하면 Claude Code가 그 저장소를 clone하고 `.claude-plugin/marketplace.json`을 읽어 **거기 적힌 `name`으로** 등록한다. 저장소 이름이 아니다.
+
+**왜 마켓플레이스 이름이 `terryhong97`(제품명이 아니라 사람 이름)인가:** 나중에 다른 도구를 만들면 같은 마켓플레이스에 얹을 수 있다(`something@terryhong97`). `openai-codex`는 코덱스 전용이라 제품명을 넣었지만, 개인 도구 모음은 사람 이름이 확장성이 좋다.
+
+### 5.3 개발 구조 — 심볼릭 링크
+
+Claude Code는 `~/.claude/skills/` 안에 있는 것만 스킬로 인식한다. 소스는 `~/projects/`에 있어야 한다(git, GitHub). **심볼릭 링크가 이 둘을 잇는다** — 파일 실체는 하나이고 경로만 둘이 된다. 복사가 아니므로 동기화 개념 자체가 없다.
+
+**심볼릭 링크가 작동한다**(실측: `~/.claude/skills/linktest` → 외부 경로 → `linktest@skills-dir | enabled=True | installPath=~/.claude/skills/linktest`).
+
+```bash
+ln -s ~/projects/plugins/loadout/plugins/loadout ~/.claude/skills/loadout
+```
+
+**링크 대상은 저장소 루트가 아니라 `plugins/loadout/`이다.** 루트를 링크하면 `tests/`·`docs/`·`.github/`까지 플러그인으로 스캔된다.
+
+#### 5.3.1 워크트리와 링크의 관계
+
+**링크는 못박힌 경로 하나를 가리킨다.** 워크트리를 켜면 편집 경로가 바뀌므로 어긋날 수 있다. 세 가지 방식이 모두 유효하며, 실측으로 확인했다.
+
+| 방법 | 즉시 반영 | 브랜치 격리 | 링크 관리 |
+|---|---|---|---|
+| **A. 워크트리 없이 브랜치만 전환** | ✔ | 한 번에 하나 | 고정 |
+| **B. 워크트리 + 병합** | ✗ (병합 후 반영) | 여러 개 동시 | 고정 |
+| **C. 워크트리 + 링크를 워크트리로 이동** | ✔ | 여러 개 동시 | 옮겨야 함 |
+
+**B의 실측 결과** — 워크트리에서 편집하면 미커밋·커밋 상태에선 링크가 옛 내용을 보지만, **메인에 병합하면 반영된다.** 정상적인 git 흐름이며 문제가 아니다. 다만 테스트할 때마다 병합해야 하므로 개발 루프가 느리다.
+
+**C의 실측 결과** — 링크를 워크트리로 옮기면 워크트리에서 편집한 것이 즉시 반영된다.
+
+```bash
+rm ~/.claude/skills/loadout
+ln -s ~/projects/plugins/loadout/.claude/worktrees/<이름>/plugins/loadout ~/.claude/skills/loadout
+```
+
+**권장: A.** 혼자 개발하는 개인 도구에 여러 브랜치를 동시에 열 일이 드물고, 링크가 고정이라 관리할 것이 없다. 여러 기능을 동시에 진행해야 하면 C로 전환한다.
+
+> **정정 기록:** 이 문서의 이전 판은 "워크트리를 켜면 수정이 반영 안 되니 체크박스를 켜지 마라"고 적었다. **과장이었다.** 반영이 안 되는 것은 **미커밋 상태**뿐이고, 병합하면 반영된다. 그리고 워크트리는 애초에 자동이 아니라 선택이다(§2.4).
+
+#### 5.3.2 반영 시점
+
+| 변경 | 반영 |
+|---|---|
+| 기존 스킬 내용 수정 | **자동** (§2.3) |
+| **스킬 추가, 새 플러그인** | **★ 즉시** — 2026-07-17 정정. 아래 참조 |
+| 훅 | **미확인** (§14.2 4번) |
+| MCP 서버 | **세션 재시작** (§2.3) |
+
+> **정정 기록(2026-07-17):** 이 표의 이전 판은 "스킬 추가·삭제, 새 플러그인 → 세션 재시작"이라 적었다. **실측에서 즉시 반영됐다.** 뼈대를 만들고 `~/.claude/skills/loadout` 심볼릭 링크를 건 직후, 재시작 없이 같은 세션에서 `claude plugin list`에 `loadout@skills-dir`이 뜨고 **스킬 리스팅에도 루트 스킬이 나타났다**(§3.9). 근거로 삼았던 것은 `claude plugin init`의 출력 문구("It will auto-load next session")였는데, **그건 CLI가 출력하는 안내이지 실측이 아니었다** — §8.1이 경고한 바로 그 패턴이다. 다만 **컴포넌트마다 다르다**: MCP는 §2.3에서 "반영 안 됨"으로 실측됐다. 훅은 아직 모른다(§14.2 4번).
+
+**개발 루프에 주는 함의:** 스킬을 고치는 동안 재시작이 필요 없다. §16의 "skills-dir 개발 마찰" 리스크가 **스킬에 한해서는 사라졌다.**
+
+#### 5.3.3 테스트는 다른 곳에서
+
+**작성 장소와 실행 장소가 다르다.** `~/projects/plugins/loadout/`에서 `/loadout apply backend`를 쳐봐야 의미가 없다 — 여기엔 팀 설정도, 워크트리도, 로드아웃을 걸 이유도 없다. **워크트리가 실제로 여러 개 있는 다른 프로젝트에서 테스트해야 한다.** 개정판 §8.3의 통찰이 그대로 유효하다.
+
+#### 5.3.4 `skills-dir` 플러그인의 성질
+
+**기본으로 켜진다**(실측: 유저 `settings.json`에 등록하지 않았는데 `enabled=True`). 유저 스코프에 명시할 필요가 없다. 그러나 **`project` 스코프에서 `false`로 끌 수 있다** — §10의 위험이 실재하는 근거다.
+
+### 5.4 릴리스
+
+**전제 셋을 먼저 못박는다(§3.8 실측).**
+
+1. **배포는 `main`에 push하는 것이다.** 사용자의 Claude Code는 clone된 마켓플레이스를 `main` 브랜치로 체크아웃해 두고 있다(실측: `HEAD` = `origin/main`, detached 아님). **태그는 배포 경로가 아니다** — 사람용 기록이고, `claude plugin tag`에서는 검증을 거는 고리다.
+2. **`version`은 배포를 통제하지 않는다.** 캐시 디렉터리 이름(`cache/<mp>/<plugin>/<version>`)이자 사람용 라벨이다. **없어도 작동한다**(실측: `version: "unknown"`인 플러그인 2개가 정상 동작 중). 실제 진실은 `gitCommitSha`가 들고 있다.
+3. **그러므로 `main`에 push할 수 있는 것은 전부 릴리스다.** "아직 릴리스 아님"이라는 상태가 없다. 미완성 작업은 브랜치에 두어야 한다.
+
+#### 절차
+
+```bash
+# 1. version 올리기 — 3곳 (§5.4.1)
+# 2. CHANGELOG.md 갱신
+# 3. 검증 → 태그 → 태그 push
+claude plugin tag --dry-run plugins/loadout      # 먼저 확인
+claude plugin tag --push -m "loadout %s" plugins/loadout
+#   → plugin.json ↔ marketplace.json plugins[N].version 일치 검증
+#   → 더티 워킹트리·태그 중복 검사
+#   → loadout--v0.2.0 생성 후 origin 에 push
+
+# 4. ★ 진짜 배포
+git push
+
+# 사용자 쪽
+claude plugin marketplace update terryhong97
+claude plugin update loadout@terryhong97              # "restart required to apply"
+```
+
+**3번과 4번의 순서가 뒤바뀌면 안 된다.** 태그가 가리키는 커밋이 원격에 없는 상태가 잠시 생기지만, 반대로 하면(먼저 `git push`) 검증을 통과하지 못한 코드가 이미 사용자에게 나가 있게 된다. **검증이 배포보다 앞서야 한다.**
+
+#### 5.4.1 version은 3곳이다 — 그중 2곳만 네이티브가 지켜준다
+
+```json
+// .claude-plugin/marketplace.json
+{
+  "metadata": { "version": "0.2.0" },                    // ① ★ 아무도 검증 안 함
+  "plugins": [{ "name": "loadout", "version": "0.2.0" }] // ②  tag 가 대조
+}
+// plugins/loadout/.claude-plugin/plugin.json
+{ "version": "0.2.0" }                                   // ③  tag 가 대조
+```
+
+`claude plugin tag`는 **②와 ③만 대조한다**(실측: 출력에 `metadata.version` 언급 없음). ①은 사각지대다.
+
+**대응:** 첫 릴리스까지는 `tag --dry-run` + 눈으로 확인으로 충분하다. 3곳뿐이고 릴리스가 잦지 않다. **①이 실제로 어긋나는 사고가 한 번이라도 나면** 그때 codex의 `bump-version.mjs`를 본떠 스크립트를 만든다(그 스크립트가 정확히 이 문제 때문에 존재한다 — 5곳을 한 번에 set하고 `--check`로 CI에서 검증).
+
+**지금 스크립트를 안 만드는 이유:** ②③은 네이티브가 막고, ①이 어긋나도 **동작에 영향이 없다**(설치·실행 어디에도 안 쓰인다 — 마켓플레이스 자체의 표시용). 즉 사각지대의 피해가 "표시가 이상함"에 그친다. 코드를 먼저 쓸 근거가 못 된다.
+
+#### 5.4.2 CI (첫 릴리스 이후)
+
+네이티브가 재료를 준다(§3.8). codex의 CI가 참조 사례다(`pull_request` 트리거, 액션을 SHA로 못박음).
+
+```yaml
+- claude plugin validate --strict .                    # 마켓플레이스 매니페스트
+- claude plugin validate --strict plugins/loadout      # 플러그인 매니페스트
+- claude plugin tag --dry-run plugins/loadout          # 버전 ②③ 일치 (태그 안 만듦)
+- bash tests/...                                       # bin/loadout 단위 테스트
+- claude plugin eval plugins/loadout                   # 스킬 의도 판정 (아래)
+```
+
+**`claude plugin eval`이 §5.2의 `tests/`가 못 하는 것을 한다.** `bin/loadout apply backend`가 옳게 동작하는지는 셸 테스트로 잡히지만, **"백엔드로 바꿔줘"를 루트 스킬이 `apply backend`로 판정하는지**는 모델을 태워야만 잡힌다(§5.5의 1→2층). 오탐 방어(§5.7)도 같은 성질이다 — "이거 저장해줘"에 `loadout:save`가 안 걸리는지는 eval의 영역이다.
+
+> **정정 기록(2026-07-17):** 이 절의 이전 판은 "version 올리기 — marketplace.json 과 plugin.json 둘 다"와 "`git tag v0.2.0 && git push --tags`"라고 적었다. **둘 다 실측 없이 쓴 추정이었고 틀렸다.** 실제로는 version이 **3곳**(marketplace.json 안에만 2개)이고, 태그 형식은 **`{name}--v{version}`**이며, 무엇보다 **태그는 배포 경로가 아니다**(배포는 `main` push). 그리고 개정2판이 "릴리스 스크립트를 만들어야 한다"고 본 문제를 **네이티브 `claude plugin tag`가 이미 해결하고 있었다.** 명령의 존재 자체를 몰랐다 — `claude plugin --help`를 한 번도 안 봤기 때문이다. 근거: §3.8.
+
+**개발판과 배포판의 공존:** `loadout@skills-dir`(심볼릭 링크)와 `loadout@terryhong97`(설치본)가 동시에 있으면 같은 이름의 플러그인이 둘이 되어 스킬이 충돌할 수 있다(미확인). 릴리스 검증 시에는 링크를 잠시 걷어내고 실제 설치본으로 테스트한다. 첫 릴리스 때 확인할 항목이다.
+
+### 5.5 3층 인터페이스
+
+**슬래시 커맨드는 파서가 아니다.** 스킬은 모델이 읽는 마크다운 산문이고, 인자를 파싱하는 코드가 없다. 따라서 명령 세트는 **사용자가 외울 문법이 아니라 SKILL.md에 적힌 의도 목록**이다.
+
+```
+1층  사용자     /loadout 백엔드로 바꿔줘         ← 자유. 자연어 허용
+2층  모델       SKILL.md 읽고 의도 판정          ← 의도 목록이 울타리
+                → { intent: apply, preset: backend }
+3층  스크립트   bin/loadout apply backend       ← 엄격. 결정론적
+                → git·plugin CLI 실제 실행, JSON 반환
+4층  모델       결과를 사람 말로 보고
+```
+
+**자유도는 1층에만 있다.** 실제 파일 조작(비트 설정, JSON 편집, 기준선 리셋)은 전부 3층이 하므로 멱등성과 정확성이 보장된다.
+
+**확인이 붙는 것:**
+
+| 동작 | 확인 |
+|---|---|
+| `apply` `sync` `status` `doctor` `add` `drop` `list` | 바로 실행 |
+| `save` `new` `edit` `adopt` | 바로 실행 + 결과 보고 |
+| `delete` | **확인 필수** |
+
+### 5.6 왜 플러그인 + 하위 스킬인가
+
+| | 플러그인 + 하위 스킬 | 스킬 하나 + `argument-hint` |
+|---|---|---|
+| 매 세션 토큰 | **~루트 1개분** (아래) | ~50 |
+| 자동완성 | `loadout:` 치면 하위 전부 나열 | 힌트 문자열 한 줄 |
+| 모델 오탐 표면 | **1개** (§5.7) | 1개 |
+| 자기 자신을 끄는 문제 | 있음 | **있음 (동일)** |
+
+**플러그인 방식 채택.** 자동완성 이점이 크고, 토큰 차이는 애초에 걱정한 것보다 훨씬 작다.
+
+> **정정(2026-07-17):** 이 표의 이전 판은 "매 세션 ~715 토큰 / 오탐 표면 14개"라 적고 "665 차이는 무시 가능"이라 결론지었다. **둘 다 과대평가였다.** ~715는 `superpowers`(스킬 14개)에서 잰 값인데, 그 스킬들은 **전부 listing에 실린다.** loadout의 하위 12개는 `disable-model-invocation: true`라 **listing에서 빠지고**(§14.1 확인됨), 실리지 않는 description은 토큰을 쓰지 않는다. 따라서 **always-on 비용은 사실상 루트 스킬 description 하나**다. 오탐 표면이 12개에서 1개로 준 것과 **같은 원인**이며, 애초에 두 수치는 독립이 아니었다 — 오탐도 토큰도 "listing에 실리는가"의 함수다.
+
+#### `details`로 이걸 재검증하지 마라
+
+`claude plugin details`는 always-on/on-invoke 토큰을 투사해주지만, **loadout 구조에서는 정확히 거꾸로 센다**(§3.9 실측).
+
+```
+details 가 말하는 것:   apply  always-on ~40      루트 SKILL.md  (누락, 0)
+실제로 실리는 것:       apply  0 (listing 제외)   루트 SKILL.md  description 전문
+```
+
+**두 오차가 같은 방향으로 겹친다** — 리스팅에 실리는 유일한 것을 안 세고, 안 실리는 것을 센다. 도구가 고장난 게 아니라 `disable-model-invocation`과 `skills: ["./"]`를 고려하지 않을 뿐이다. 토큰 예산이 실제로 중요해지면 **리스팅에 뭐가 실렸는지를 직접 보는 것**이 유일하게 정확하다.
+
+### 5.7 오탐 차단 — `disable-model-invocation`
+
+스킬 매칭의 성질이 오탐을 위험하게 만든다.
+
+```
+"this string is what Claude matches the user's request against"      ← description 이 매칭 대상 (이름 아님)
+"Per-skill description character cap ... (default: 1536)"            ← description 예산 1536자
+"When a skill matches the user's request, this is a BLOCKING
+ REQUIREMENT: invoke the relevant Skill tool BEFORE generating
+ any other response"                                                 ← 매칭되면 강제 호출
+```
+
+`loadout:save`가 "이거 저장해줘"에, `loadout:add`가 "추가해줘"에 걸릴 수 있다. 오탐 경로는 항상 **① 모델이 listing에서 스킬을 본다 → ② description이 매칭된다 → ③ 강제 호출**이다.
+
+**해법: 모든 하위 스킬에 `disable-model-invocation: true`.**
+
+```
+"is user-invocable only (disable-model-invocation) ... workers cannot invoke it
+ via the [Skill] tool due to disable-model-invocation"
+```
+
+**설정으로도 제어 가능하다** (frontmatter가 실패할 경우의 대안):
+
+```
+skillOverrides — Per-skill listing overrides keyed by skill name.
+  "name-only"            description 없이 이름만 나열
+  "user-invocable-only"  모델에게서 숨기지만 /name 은 유지    ← 오탐 경로 ①을 막음
+  "off"                  둘 다 숨김
+  Absent = on
+```
+
+둘은 **강도가 다르다.** frontmatter는 Skill 도구 호출 자체를 차단하고(하드), 설정은 listing에서만 제외한다(소프트). 오탐은 listing을 경유하므로 **소프트만으로도 목적은 달성된다.**
+
+**결과:** 오탐 표면이 12개에서 **루트 스킬 1개**로 줄어든다. 그래서 스킬 이름을 오탐 회피용으로 비틀 필요가 없고(`save`·`add`·`new` 그대로), description을 방어용으로 길게 쓸 필요도 없다.
+
+**구조 제약:** 모델이 하위 스킬을 못 부르므로 **루트가 하위를 호출하는 라우팅이 성립하지 않는다.** 대신 루트와 하위가 **각자 스크립트를 직접 부른다.**
+
+```
+/loadout:apply backend    → 하위 스킬 로드 → bin/loadout apply backend
+/loadout 백엔드로 바꿔줘   → 루트 스킬 로드 → bin/loadout apply backend
+```
+
+**루트 스킬에는 `disable-model-invocation`을 걸지 않는다.** 그래야 "지금 워크트리 뭐 켜져 있어?" 같은 자연어에 모델이 응답할 수 있다. 오탐 표면 1개는 정밀한 description으로 막는다(`claude-api` 스킬의 TRIGGER/SKIP 패턴 참조 — `SKIP overrides all triggers`).
+
+---
+
+## 6. 엔드투엔드 여정
+
+### 6.1 최초 1회 (평생)
+
+1. 플러그인 설치. **유저 스코프에선 전부 끈다.** (사용자 환경은 이미 7개 전부 `false` — 완료된 상태)
+2. `loadouts.json` 작성.
+3. 저장소별 준비: **없음.** `/loadout`이 자동 처리한다.
+
+```json
+{
+  "_always": ["superpowers@claude-plugins-official"],
+  "_ignore": [],
+  "frontend":  { "plugins": ["1","2","3"],  "mode": "exclusive", "onConflict": "team" },
+  "marketing": { "plugins": ["1","4","5"],  "mode": "exclusive", "onConflict": "team" },
+  "backend":   { "plugins": ["3","6","7"],  "mode": "exclusive", "onConflict": "team" },
+  "strategy":  { "plugins": ["4","8","9"],  "mode": "exclusive", "onConflict": "team" },
+  "bugfix":    { "plugins": ["2","7","10"], "mode": "exclusive", "onConflict": "team" }
+}
+```
+
+### 6.2 새 워크트리가 생김
+
+세션 생성 시 **워크트리 체크박스를 켜면** 만들어진다(자동이 아니다 — §2.4). 이 시점의 워크트리는 **로드아웃이 없다.** 팀 설정만 적용된 상태로 태어난다 — 안전한 기본값이다. (실측: 새 워크트리는 항상 비트 `H`, `_loadout` 없음. 물려받을 것 자체가 없다.)
+
+**워크트리를 안 만들고 그 폴더에서 바로 작업해도 로드아웃은 동작한다.** `project` 스코프는 디렉터리별이므로 그 폴더에 걸린다. 다만 그러면 §8.4 D2("메인에는 로드아웃을 걸지 않는다")와 충돌하므로, 팀이 `.claude/settings.json`을 쓰는 저장소에서는 워크트리를 만들어 작업하는 편이 안전하다.
+
+### 6.3 `/loadout backend`
+
+```
+1. 여기가 메인 워크트리인가?
+     맞으면 → 거부. "메인은 팀 동기화 창구입니다."
+2. 저장소 루트 settings.local.json 에 enabledPlugins 가 있나?
+     있으면 → 경고. 그게 모든 워크트리를 이긴다(§4.6).
+3. .claude/settings.json 이 tracked 인가?
+     예     → git update-index --skip-worktree .claude/settings.json
+     아니오 → .git/info/exclude 에 '.claude/settings.json' 추가
+4. 기준선으로 리셋 (이전 로드아웃 청소)
+     tracked   → git checkout .claude/settings.json
+     untracked → 파일 삭제
+5. 팀 원본 조회: git show HEAD:.claude/settings.json
+     → 팀이 true 로 켠 목록, false 로 막은 목록 확보
+6. 모드에 따라 적용 (§8.5)
+7. _loadout 메타데이터 기록
+8. 자기 자신이 꺼졌는지 사후 검증 (§10)
+9. 보고 — MCP 보유 플러그인이 포함되면 재시작 안내
+```
+
+**로드아웃을 바꿔 달 때도 같은 명령이다.** 4번의 기준선 리셋이 누적을 막는다.
+
+### 6.4 작업
+
+SessionStart 훅이 첫 줄에 상태를 띄운다(§9).
+
+### 6.5 커밋과 병합
+
+평소대로 한다. `git add -A`를 해도 로드아웃은 안 담기고, 메인에 병합해도 메인은 오염되지 않는다.
+
+### 6.6 정리
+
+- **워크트리 삭제** → 로드아웃도 같이 소멸. `git worktree remove`가 막히지 않는다.
+- **워크트리 재사용** (메인에서 새 브랜치 따와 이어 작업) → 로드아웃 유지. 다시 칠 필요 없다.
+
+**치우는 코드가 없다.** 개정판 §10의 `/loadout remove`는 불필요하다.
+
+---
+
+## 7. 명령 세트
+
+| 구분 | 명령 | 하는 일 |
+|---|---|---|
+| **적용** | `loadout:apply <이름>` | 로드아웃 적용. 리셋 후 적용이라 전환도 동일 |
+| | `loadout:sync` | 팀 변경 받기 (merge/checkout이 막혔을 때) |
+| | `loadout:status` | 이 워크트리가 뭘 켜고 있나 (출처별) |
+| | `loadout:doctor` | 오타·유저 오염·저장소 local 오염·좀비 점검 |
+| **임시 조정** | `loadout:add <plugin@mp>` | 이 워크트리에만 추가. `_loadout.extra`에 기록 |
+| | `loadout:drop <plugin@mp>` | 임시 추가 제거 |
+| | `loadout:save <새이름>` | 현재 상태를 새 로드아웃으로 (출처 분해) |
+| **정의** | `loadout:list` | 로드아웃 목록 |
+| | `loadout:new <이름> [--from=]` | 새 로드아웃 (복사 가능) |
+| | `loadout:edit <이름>` | 편집 |
+| | `loadout:delete <이름>` | 삭제 (확인 필수) |
+| **편입** | `loadout:adopt` | UI로 설치한 것들을 로드아웃 체계로 편입 |
+
+### 7.1 `sync` — 유일한 정기 유지보수
+
+```
+1. 지금 settings.json 에서 _loadout 읽기   ← 먼저! {preset, extra}
+2. 비트 끄고 → git checkout → git merge main
+3. _loadout 정보로 재적용: 로드아웃 + extra
+4. _loadout 다시 쓰기
+5. 비트 켜기
+```
+
+2번에서 **로드아웃을 그냥 버리는 게 핵심**이다. 로드아웃은 `loadouts.json`에서 재생성되는 파생 데이터이므로 지킬 필요가 없다.
+
+### 7.2 `save` — 출처 4갈래 분해
+
+실측 예시 (팀이 5번을 켜둔 상태, `_always`=2번, backend=3·6·7, extra=1번):
+
+```
+현재 켜진 것 : 5, 3, 6, 7, 2, 1번
+
+  팀이 켠 것      : 5번   ← git show HEAD:
+  _always         : 2번   ← loadouts.json
+  로드아웃(backend) : 3,6,7 ← loadouts.json + _loadout.preset
+  extra           : 1번   ← _loadout.extra
+  출처 불명        : 없음
+
+→ save 가 저장할 것: plugins = [3, 6, 7, 1]
+   팀의 5번 제외 ✔ (팀 것이지 내 로드아웃이 아님)
+   _always 2번 제외 ✔ (자동 포함되므로 중복)
+```
+
+**출처 불명**이 안전망이다. 사용자가 `add`를 안 쓰고 터미널에서 직접 켰거나 파일을 손으로 고쳤다면 여기 잡히며, 반드시 물어봐야 한다.
+
+저장 후 `_loadout`을 `{preset: "backend-plus", extra: []}`로 갱신한다. `enabledPlugins`는 한 글자도 안 바뀌므로 **부작용이 없다.** 라벨만 바뀐다.
+
+### 7.3 `extra`가 버려지는 시점
+
+| 명령 | `extra` | 이유 |
+|---|---|---|
+| `sync` | **유지** | 팀 변경을 받는 것뿐 |
+| `apply <같은 로드아웃>` | **버림 + 경고** | 로드아웃을 명시적으로 다시 거는 행위 |
+| `apply <다른 로드아웃>` | **버림** | 업무가 바뀜 |
+
+`--keep-extra`로 유지 가능.
+
+### 7.4 `adopt` — 왜 `install`/`market`을 대체하나
+
+실제 설치 경로는 둘뿐이고, **데스크톱 UI가 압도적으로 편하다.** 그런데 **UI로 설치하면 유저 스코프에 켜진다**(install = enable, 기본 scope = user). 즉 플러그인 하나 설치하면 워크트리 14개 전부에 나타난다.
+
+`/loadout install`로 이걸 막으려는 시도는 **이길 수 없는 싸움**이다. 사용자가 UI를 쓸 자유를 뺏을 수 없다. 그래서 방향을 뒤집어 **사후 편입**한다.
+
+```
+loadout:adopt
+→ "유저 스코프에 관리되지 않는 플러그인 2개:
+     • awesome-tool@someones-marketplace
+     • data-viz@another-marketplace
+   이대로 두면 워크트리 14개 전부에 나타납니다.
+   유저 스코프를 끄고 로드아웃에 넣을까요?"
+```
+
+"안 넣음"을 고르면 `_ignore`에 기록되어 다시 묻지 않는다.
+
+`uninstall`도 뺐다 — UI로 지우면 `loadouts.json`에 좀비 ID가 남는데, 그건 `doctor`와 훅이 잡는다.
+
+---
+
+## 8. 엣지케이스 전수
+
+**분류 원칙: git이 막아주는 실패(시끄러운 실패)는 안전하고, 아무도 안 막는 실패(조용한 실패)가 위험하다.**
+
+### 8.1 조용한 실패 — 방어 장치가 필요
+
+| # | 상황 | 무슨 일이 | 해소 |
+|---|---|---|---|
+| **A1** | 팀이 `.claude/settings.json`을 **처음 도입**하는 순간 | ignored 파일은 git 눈에 "없는 것"이라 **경고 없이 덮임** → 로드아웃 증발 | **SessionStart 훅**이 다음 세션에 `_loadout` 부재로 감지. 일생에 한 번뿐이고, 이후 tracked라 skip 모드로 넘어가 git이 지켜준다 |
+| **A2** | `loadouts.json`에 오타 | CLI가 **검증을 안 함** — 없는 플러그인도 `true`로 씀 → 조용히 안 켜짐 | **훅 + `doctor`**가 `installed_plugins.json`과 대조 |
+| **A3** | UI로 플러그인 설치 | 유저 스코프에 켜짐 → 워크트리 14개 전부에 나타남 | **훅 + `adopt`** |
+| **A4** | UI로 플러그인 삭제 | `loadouts.json`에 좀비 ID → A2와 동일 | **훅 + `doctor`** |
+
+### 8.2 시끄러운 실패 — git이 막아줌. 복구 절차만 필요
+
+| # | 상황 | 결과 | 해소 |
+|---|---|---|---|
+| B1 | 팀이 `settings.json` 수정 → merge | `error: Your local changes would be overwritten` | `loadout:sync` |
+| B2 | 팀이 `settings.json` 삭제 → merge | 같은 에러 | `loadout:sync` |
+| B3 | `settings.json`이 다른 브랜치로 checkout | 같은 에러 | `loadout:sync` 후 전환 |
+| B4 | `settings.json`이 **같은** 브랜치로 checkout | **통과, 로드아웃 유지** | 아무것도 필요 없음 (대부분의 경우가 여기) |
+
+### 8.3 구조적으로 막히는 것
+
+| 상황 | 왜 안 일어나나 |
+|---|---|
+| 로드아웃이 커밋에 딸려감 | tracked면 `skip-worktree`, untracked면 `exclude`. **두 칸을 모두 덮었으므로 구멍이 없다** |
+| 병합으로 메인 오염 | 커밋에 못 들어가므로 병합에 낄 수 없다 |
+| 워크트리 삭제가 막힘 | ignored/skip 파일은 `worktree remove`를 막지 않는다 |
+| 새 워크트리가 남의 로드아웃을 물려받음 | 항상 비트 `H`, `_loadout` 없이 태어난다 |
+
+### 8.4 사용자 실수
+
+| # | 상황 | 해소 |
+|---|---|---|
+| D1 | 로드아웃 전환 시 누적 (`enable`만 반복하면 6개가 켜짐) | **기준선 리셋** (§4.4) |
+| D2 | 메인 워크트리에서 `apply` 실행 | 스킬이 **거부**. 메인이 오염되면 `git pull`부터 막혀 팀 동기화가 통째로 멈춘다 |
+| D3 | 저장소 루트 `settings.local.json`에 `enabledPlugins` | `doctor`·훅이 점검. 모든 워크트리를 무력화하는 최우선 문제 |
+
+### 8.5 충돌 정책
+
+충돌은 **`enabledPlugins` 안에서만** 발생한다. `permissions`·`env`·`hooks`는 로드아웃이 손대지 않으므로 충돌이 성립하지 않는다. **"팀 세팅 전부 끄기"는 `enabledPlugins` 한정이다.**
+
+**E1. 팀이 켜라는데 내 로드아웃엔 없음**
+
+```
+mode=merge     → 3, 5, 6, 7    (팀 5번 살아남음)
+mode=exclusive → 3, 6, 7       (팀 5번 꺼짐)
+```
+
+**기본값 `exclusive`.** 로드아웃의 존재 이유가 "필요한 것만 켜기"인데 `merge`면 목적이 흐려진다. 다만 팀이 켠 데는 이유가 있을 수 있으니 **무엇을 껐는지 반드시 보고**한다.
+
+**E2. 팀이 `false`로 막았는데 내 로드아웃엔 있음**
+
+```
+onConflict=preset → 팀의 false 를 덮어씀
+onConflict=team   → 건너뛰고 "7번은 팀이 막아서 제외" 보고
+```
+
+**기본값 `team`.** 팀이 막은 데는 보안·호환성 이유가 있을 텐데 개인 로드아웃이 **조용히** 뒤집으면 위험하다. 필요하면 명시적으로 뒤집는다.
+
+**E3. 팀이 새 플러그인을 추가했는데 내 워크트리가 못 받음** — `skip-worktree` 중이라 안 온다. `sync` 해야 반영된다. **의도된 동작이다.**
+
+### 8.6 라이프사이클
+
+| 상황 | 해소 |
+|---|---|
+| 플러그인 추가 | UI로 설치 → 훅이 감지 → `adopt` |
+| 마켓플레이스 추가 | 유저 스코프, 워크트리 무관. UI로 |
+| 플러그인/마켓플레이스 삭제 | 훅·`doctor`가 좀비 감지. 좀비는 그 워크트리에서 `apply` 재실행 시 **기준선 리셋으로 자동 소멸** |
+| 유저 레벨에 항상 켜고 싶은 것 | **유저 스코프로 켜지 말고** `loadouts.json`의 `_always`에. 불변식("유저는 항상 OFF")이 안 깨진다 |
+| 로드아웃 추가/삭제/복사 | `new [--from=]`, `delete` |
+| 현재 워크트리에만 임시 추가 | `add` / `drop` |
+| 그 상태를 로드아웃으로 | `save` |
+
+---
+
+## 9. 자동 감지 — SessionStart 훅
+
+**감지를 사람에게 맡기면 설계가 아니다.** `doctor`와 `adopt`는 습관적으로 칠 명령이 아니라, 훅이 문제를 발견해서 이름을 대줄 때만 치는 것이다.
+
+### 9.1 읽는 것 — 파일 4개, CLI 호출 없음 (0.016초)
+
+```
+~/.claude/plugins/installed_plugins.json   → 실제 설치 목록
+~/.claude/settings.json                    → 유저 스코프 enabledPlugins
+~/.claude/loadout/loadouts.json            → 정의 + _always + _ignore
+<cwd>/.claude/settings.json                → 이 워크트리의 _loadout
+```
+
+`claude plugin list`(0.18초) 대신 같은 파일을 직접 읽는다. 훅 입력의 `cwd`/`git_worktree`로 위치를 안다.
+
+### 9.2 판정 다섯
+
+| # | 감지 | 비교 대상 |
+|---|---|---|
+| 1 | 로드아웃 증발 | 워크트리인데 `_loadout` 없음 |
+| 2 | UI 설치 오염 | 유저 `settings.json`에 `true` (loadout 자신·`_ignore` 제외) |
+| 3 | 좀비 ID | `loadouts.json`의 ID ∉ `installed_plugins.json` |
+| 4 | 메인 오염 | 메인인데 `_loadout` 있음 |
+| 5 | 저장소 local 오염 | `<repo>/.claude/settings.local.json`에 `enabledPlugins` |
+
+### 9.3 출력 — 정상이면 한 줄
+
+```
+정상:
+  loadout: backend (3, 6, 7번)
+
+문제 시에만:
+  loadout: backend (3, 6, 7번)
+  ⚠ 관리되지 않는 플러그인 2개가 유저 스코프에 켜져 있습니다 → loadout:adopt
+```
+
+`_ignore`가 피로를 막는다. "안 넣을래"라고 결정한 항목이 영원히 잔소리하지 않는다.
+
+### 9.4 훅은 플러그인 안에 둔다
+
+**유저 `settings.json`에 등록하지 않는다.** 이유는 가정이 아니라 목격이다 — 이 설계를 하던 환경의 유저 스코프에 **어느 한 프로젝트의 스크립트를 가리키는 훅 4개**(`SessionStart`/`UserPromptSubmit`/`Stop`/`SessionEnd`)가 등록되어 있었는데, **그 스크립트는 이미 사라진 뒤였다.** 결과적으로 그 프로젝트와 무관한 모든 프로젝트에서, 매 프롬프트마다 훅 4개가 조용히 실패하고 있었다. 아무도 눈치채지 못했다.
+
+**유저 설정에 박힌 훅은 대상이 사라져도 혼자 살아남는다.** 등록과 생명주기가 분리되어 있기 때문이다.
+
+훅은 플러그인과 생사를 같이해야 한다. 그리고 훅의 모델 컨텍스트 비용은 **0**이다.
+
+---
+
+## 10. 자기 자신을 끄는 문제
+
+`loadout`은 어디서든 떠야 하므로 항상 켜져 있어야 한다. `skills-dir` 플러그인은 **기본으로 켜지므로**(실측: 유저 `settings.json`에 등록하지 않았는데 `enabled=True`) 유저 스코프에 명시할 필요는 없다. 그러나 `exclusive`가 "로드아웃에 없는 건 다 끈다"를 곧이곧대로 실행하면 **자기를 끈다.** 그러면 스킬이 사라져 자가 복구가 불가능하고, **훅도 플러그인 안에 있으니 같이 죽어서 알림조차 없다.** 조용히 사라진다.
+
+**위험이 실증됐다.** `skills-dir` 플러그인도 `project` 스코프에서 정상적으로 꺼진다:
+
+```
+$ claude plugin disable linktest@skills-dir --scope project
+✔ Successfully disabled plugin: linktest
+  → { "enabledPlugins": { "linktest@skills-dir": false } }
+  → linktest enabled = False
+```
+
+즉 "끌 수 있다"는 가정이 아니라 **확인된 사실**이다. 그리고 이 문제는 스킬 하나로 만들어도 동일하다 — `~/.claude/skills/loadout/`도 결국 `loadout@skills-dir`이라는 플러그인이다.
+
+### 4층 방어
+
+**1층 — 구조적 (핵심).** `exclusive`의 대상을 좁힌다.
+
+```
+지금 정의:  "로드아웃에 없는 건 전부 끈다"
+수정 정의:  "팀이 enabledPlugins 에 켜둔 것 중, 로드아웃에 없는 걸 끈다"
+```
+
+끄는 대상 = `git show HEAD:` 에서 `true`인 것 − 로드아웃 − `_always`. **loadout은 유저 스코프에 있지 팀 파일에 없으므로 사정권 밖이다.** 예외 처리 없이 안전해진다.
+
+그리고 이 정의가 원래 더 정확하다. 역할이 갈린다: **`exclusive`는 팀이 켠 것을, `adopt`는 유저 스코프를 관리한다.**
+
+**2층 — 명시적 제외.** 자기 ID를 계산해 모든 disable 대상에서 뺀다.
+
+```bash
+SELF_NAME=$(jq -r .name "$CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json")
+# installed_plugins.json 에서 <SELF_NAME>@* 를 찾아 실제 ID 확정
+```
+
+이름을 하드코딩하지 않고 자기 파일에서 읽으므로, 나중에 GitHub 마켓플레이스로 배포해 ID가 바뀌어도 자기를 찾는다. `_always`에 넣는 것으로는 부족하다 — 그건 사용자가 편집하다 지울 수 있는 **데이터**이고, 이건 코드에 박힌 **불변식**이어야 한다.
+
+**3층 — 사후 검증.** 파일 쓰기 직전에 `enabledPlugins[SELF_ID] is False`면 롤백 + 에러.
+
+**4층 — 복구 경로.** README와 에러 메시지에 명시.
+
+```bash
+claude plugin enable loadout@skills-dir --scope project
+# 또는 그 워크트리의 .claude/settings.json 에서 해당 줄 삭제
+```
+
+---
+
+## 11. 보안과 신뢰
+
+- 신뢰한 소스의 플러그인만 사용한다. Anthropic은 서드파티 플러그인 내용을 검증하지 않는다.
+- 로드아웃은 셸을 실행하는 훅, 외부 프로그램을 여는 MCP, 광범위한 도구 권한을 포함할 수 있다. 적용 전 무엇이 추가되는지 보여준다.
+- **팀의 `permissions.deny`를 로드아웃이 건드리지 않는다.** 로드아웃은 `enabledPlugins`만 다룬다(§8.5).
+- 자격증명을 `loadouts.json`에 저장하지 않는다.
+
+---
+
+## 12. 논리적 격리의 범위
+
+이 설계가 주는 것은 **논리적 격리**다.
+
+- **격리되는 것:** 워크트리별 활성 플러그인 목록, 워크트리별 훅·스킬 가시성, 프로젝트 경로별 MCP 구성(`~/.claude.json`의 `projects`가 절대경로 키라 워크트리가 별도 항목으로 잡힌다 — 실측 확인)
+- **공유되는 것:** `~/.claude/plugins/cache`의 플러그인 패키지, 플러그인 지속 데이터, OAuth 토큰, 유저 범위 설정, 시스템 Node/Python/CLI
+
+컨테이너 수준 격리가 필요하면 별도 홈·컨테이너·VM이 필요하다. 목표가 "각 세션에 필요한 확장만 활성화"라면 이 설계로 충분하다.
+
+---
+
+## 13. 확정된 결정 목록
+
+1. 워크트리 생성과 로드아웃 적용을 합치지 않는다. 사용자가 명시적으로 한 번 적용한다.
+2. **`project` 스코프를 쓴다.** `local`은 저장소 전역이라 쓸 수 없다.
+3. **커밋하지 않는다.** tracked면 `skip-worktree`, untracked면 `.git/info/exclude`.
+4. **팀 원본이 기준선이다.** 별도 상태 파일을 두지 않는다.
+5. **`_loadout` 메타데이터**를 `settings.json`에 둔다(Claude Code가 무시, CLI가 보존).
+6. **유저 스코프는 항상 OFF.** 항상 켜고 싶은 건 `_always`로.
+7. **메인 워크트리에는 로드아웃을 걸지 않는다.** 메인은 팀 동기화 창구다.
+8. 기본 모드 `exclusive`, 기본 충돌 정책 `team`.
+9. **저장소는 하나.** clone을 늘리지 않는다.
+10. 로드아웃 정의와 스킬은 **유저 스코프**에 둔다.
+11. **플러그인 + 하위 스킬** 구조. `loadout:` 네임스페이스.
+12. 훅은 **플러그인 안**에 둔다.
+13. 설치·삭제·마켓플레이스는 **네이티브 UI에 맡기고 사후 편입**(`adopt`)한다.
+14. 감지는 **SessionStart 훅**이 자동으로 한다.
+15. **자기 자신은 절대 끄지 않는다** — 4층 방어.
+16. **하위 스킬 전부에 `disable-model-invocation: true`.** 루트 스킬만 모델 호출 허용. 루트와 하위가 각자 스크립트를 직접 부른다(라우팅 없음).
+17. `loadouts.json`은 **`CLAUDE_PLUGIN_DATA`가 아니라 고정 경로**(`~/.claude/loadout/`)에 둔다. 사용자 자산이므로.
+18. **명칭은 `loadout` 단일 어휘로 통일**(§17). 2026-07-17 확정.
+19. **저장소 하나 = 마켓플레이스 하나 + 플러그인 하나.** `TerryHong97/loadout` 저장소에 마켓플레이스 `terryhong97`, 플러그인 `loadout` → `loadout@terryhong97`(§5.2). 처음부터 `git init` + GitHub 배포 전제로 만든다.
+20. **개발은 `~/projects/plugins/loadout/plugins/loadout`을 `~/.claude/skills/loadout`으로 심볼릭 링크**(§5.3). 링크 대상은 저장소 루트가 아니라 `plugins/loadout`.
+21. **개발 시 워크트리는 선택이다.** 권장은 "워크트리 없이 브랜치만 전환"(즉시 반영, 링크 고정). 여러 기능 동시 진행이 필요하면 링크를 워크트리로 옮긴다(§5.3.1).
+22. **테스트는 loadout 저장소가 아니라 실제 프로젝트의 워크트리에서** 한다(§5.3.3).
+23. **릴리스는 네이티브 `claude plugin tag`를 쓴다**(2026-07-17). 자체 버전 동기화 스크립트를 만들지 않는다 — 3곳 중 2곳을 네이티브가 대조하고, 나머지 하나는 어긋나도 표시만 이상하다(§5.4.1). **배포는 `main` push이며 태그는 검증 고리이지 배포 경로가 아니다**(§3.8).
+24. **CI는 첫 릴리스 이후에 붙인다**(2026-07-17). `validate --strict` + `tag --dry-run` + 셸 테스트 + `claude plugin eval`. eval은 **스킬 의도 판정과 오탐 방어를 검증하는 유일한 수단**이라 `tests/`로 대체되지 않는다(§5.4.2).
+25. **`bin/loadout`은 `enable`/`disable`에 항상 `--scope project`를 명시한다**(2026-07-17). 그 두 명령의 기본값은 `install`의 `user`가 아니라 **`auto-detect`**다(§3.9). 자동 판정에 맡기면 어느 파일에 쓸지 통제할 수 없고, 이 설계 전체가 "어느 스코프에 쓰는가"에 달려 있다.
+26. **훅은 `hooks/hooks.json`(선언) + `hooks-handlers/`(핸들러) 구조로 쓴다**(2026-07-17). 스캐폴드 표준이며(§3.9), 런타임이 `hooks/hooks.json`을 스키마 검증한다. 핸들러는 `python3`을 쓴다 — 스캐폴드 기본값 `bun`은 사용자 환경에 없을 수 있고(스캐폴드 주석이 직접 경고), §9.1이 하는 일이 JSON 4개 파싱이라 `python3`이면 충분하다.
+27. **마켓플레이스 엔트리에 `relevance`를 쓰지 않는다**(2026-07-17). 추천 신호(`cli`/`hosts`/`filesRead`/`manifestDeps`/`cwd`)는 특정 스택을 겨냥하는 플러그인용인데, **loadout은 어느 저장소에서든 떠야 한다**(§5.1). 신호가 성립하지 않는다.
+
+---
+
+## 14. 구현 전 확인할 것
+
+### 14.1 `disable-model-invocation` — ★ 2026-07-17 확인됨 (핵심 절반)
+
+**결과: `disable-model-invocation: true`인 하위 스킬은 모델의 스킬 리스팅에서 제외된다. §5.7의 오탐 방어가 성립한다.**
+
+뼈대(루트 `SKILL.md` + `skills/apply/SKILL.md`)를 만들고 심볼릭 링크를 걸자, 같은 세션에서 스킬 리스팅이 이렇게 갱신됐다.
+
+```
+리스팅에 나타남:  loadout          ← 루트. disable 없음. description 전문이 그대로 실림
+리스팅에 없음:    loadout:apply    ← disable-model-invocation: true
+```
+
+**오탐 경로 ①(모델이 listing에서 스킬을 본다)이 실제로 차단된다.** 이것이 §5.7 전체와 §17.3(이름을 비틀지 않기로 한 결정)이 딛고 선 가정이었다.
+
+**검증 방법:** 별도의 실험을 설계하지 않았다. **뼈대를 만드는 것으로 저절로 드러났다** — 새 플러그인의 스킬이 세션 중에 리스팅에 반영되기 때문이다(§3.9). 세션 재시작도 필요 없었다.
+
+> **기각된 실험 계획:** 이 절의 이전 판은 probe 스킬 + 대조군으로 미끼 description을 심어 검증하는 절차를 적어뒀다. **불필요했다.** 뼈대가 곧 실험이었다. **"검증할 것"이라고 적어둔 항목이 사실은 "구현하면 알게 되는 것"인 경우가 있다** — 구현 비용이 실험 비용보다 낮으면 실험을 짜지 마라.
+
+#### 남은 절반 — `/name`이 살아있는가 (미확인)
+
+**슬래시 자동완성은 실행 주체에게만 보인다.** 모델은 자기 리스팅만 보고 사용자의 자동완성 UI를 볼 수 없으므로, 이건 **사용자가 확인해야 한다.**
+
+```
+확인: 편집기에서 /loadout:apply 를 쳐서 자동완성에 뜨고 실행되는가
+```
+
+**실패 시 대안이 그대로 유효하다.** `skillOverrides: "user-invocable-only"`는 listing만 제어하는 소프트 차단이라 `/name`을 확실히 남기고, 오탐 경로는 똑같이 막힌다. 다만 **frontmatter 쪽이 이미 목적을 달성했으므로**, 슬래시까지 죽는 경우에만 갈아탄다.
+
+> **주의 — 무효한 실험 기록:** 2026-07-17에 `skillOverrides`로 이걸 검증하려 했으나, **이름을 이미 아는 상태에서 명시적으로 Skill 호출**하여 스킬이 로드됐다. `user-invocable-only`는 listing 제어(소프트)이므로 이름을 알면 부를 수 있다. **반증이 아니라 잘못 설계된 실험이었다.** 진짜 검증은 "모델이 listing에서 못 보는가"이지 "강제로 못 부르는가"가 아니다. — 위 확인이 정확히 그 진짜 질문에 답했다.
+
+### 14.2 그 외
+
+1. **MCP 플러그인이 세션 재시작으로 실제 연결되는가.** "반영이 안 된다"까지는 확정했으나 "재시작하면 붙는다"는 미확인.
+2. `claude plugin disable --all --scope project`가 project 파일만 건드리는지. **옵션의 존재는 확인됨**(§3.9). 기준선 리셋을 `git checkout`으로 하면 불필요하다.
+3. `skillOverrides`의 키 형식 — `superpowers:executing-plans`(네임스페이스 포함)인지 `executing-plans`(SKILL.md의 `name:` 필드)인지 미확인. 설정 파싱은 통과했으나 반영 여부를 확인하지 못했다. **§14.1이 확인되어 이 대안의 필요성이 줄었다** — 슬래시 호출까지 죽는 경우에만 쓴다.
+4. **훅과 MCP도 세션 재시작 없이 반영되는가.** 스킬은 즉시 반영됨이 확인됐다(§3.9). 그러나 §2.3에서 MCP는 "반영 안 됨"으로 실측됐으므로 **컴포넌트마다 다르다.** `hooks/`를 만들 때 저절로 드러난다 — 그때 §5.3.2를 확정한다.
+
+---
+
+## 15. 폐기된 대안과 이유
+
+| 대안 | 폐기 이유 |
+|---|---|
+| **`settings.local.json` (개정판 B′안)** | local이 저장소 전역이라 워크트리 격리가 0 (§2.1) |
+| **업무별 clone (clone-per-loadout)** | 기술적으로는 완전히 작동함(실측 확인: clone마다 다른 로드아웃, 그 안의 워크트리들이 자동 상속, 팀 `settings.json` 정상 추적). 그러나 **로컬 메인이 5개가 되어 병합·동기화 부담이 큼.** 저장소 하나 + `skip-worktree`가 같은 목적을 달성 |
+| **A안 (로드아웃 매니저: 별도 패키지·매니페스트·상태 파일·버전 폴백)** | 과함. 버전 고정+폴백, 플러그인으로 못 싸는 파일 배포, 여러 소스 합성이 실제로 걸릴 때만 정당화됨 |
+| **자동 감지 훅 (`UserPromptSubmit`으로 첫 프롬프트에서 로드아웃 추론)** | 매 메시지 실행, 오탐, 숨은 자동화, 추적 곤란. 데스크톱은 워크트리 이름을 무작위로 지어 이름 추론도 불가 |
+| **`/loadout install`, `market add/remove`, `uninstall`** | UI가 압도적으로 편해서 아무도 안 씀. 설치 통제는 이길 수 없는 싸움 → `adopt`로 사후 편입 (§7.4) |
+| **`/loadout remove`** | 워크트리를 지우면 로드아웃도 사라짐. 치울 상태가 없다 |
+| **개정판 §9의 "합집합 계산해서 false로 쓰기"** | 유저 스코프가 전부 OFF라 `true`만 적으면 나머지는 자동으로 꺼짐. 기준선 리셋이 전환도 처리 |
+| **훅을 유저 `settings.json`에 등록** | 좀비 훅 위험. 이 프로젝트에서 직접 목격 (§9.4) |
+| **`.gitignore`에 로드아웃 파일 추가** | 커밋되는 파일이라 팀에 PR을 올려야 함. `.git/info/exclude`가 맞다 |
+| **전역 gitignore (`core.excludesFile`)** | 가능하지만, 나중에 어떤 팀 저장소에서 그 파일을 일부러 공유하려 할 때 예상 못한 곳에서 걸림 |
+| **`CLAUDE_PLUGIN_DATA`에 `loadouts.json` 저장** | 네이티브 관례지만 마켓플레이스가 바뀌면 데이터가 고아가 됨. 사용자 환경에 이미 3건(`superpowers-inline` vs `superpowers-claude-plugins-official` 등). 사용자 자산에는 부적합 (§5.1) |
+| **스킬 이름을 오탐 회피용으로 비틀기** (`save`→`freeze-loadout` 등) | `disable-model-invocation`이 listing에서 아예 빼므로 불필요. 이름은 짧고 자연스러운 게 낫다 (§5.7) |
+| **하위 스킬을 8개로 줄이기** | 오탐 방어가 목적이었는데 `disable-model-invocation`이 해결. 12개 전부 하위 스킬로 둔다 |
+| **description에 TRIGGER/SKIP 방어 문단** (하위 스킬용) | 같은 이유로 불필요. **단 루트 스킬에는 여전히 필요**(모델 호출을 허용하므로) |
+| **개발 중 `git init` 미루기** (개정판 §8.1) | 워크트리가 자동이 아니라 선택이므로 근거가 사라짐(§2.4). **처음부터 git repo + GitHub 배포 전제로 만든다** |
+| **"개발 세션에서 워크트리 체크박스를 켜지 마라"** | 과장이었다. 반영 안 되는 것은 **미커밋 상태**뿐이고 병합하면 반영된다. 워크트리는 선택 가능하며 세 가지 방식이 모두 유효(§5.3.1) |
+| **`loadout` / `terryhong97-loadout`을 마켓플레이스 이름으로** | `loadout@loadout`은 중복이 눈에 띄고, `terryhong97-loadout`은 도구가 늘면 마켓플레이스도 늘어난다. **`terryhong97`**(사람 이름)로 두면 `something@terryhong97`를 계속 얹을 수 있다 |
+| **자체 버전 동기화 스크립트**(codex의 `bump-version.mjs` 본뜨기) | 2026-07-17 실측 후 폐기. codex가 그 스크립트를 쓰는 이유는 **npm 패키지를 겸해서 맞출 자리가 5곳**이기 때문이다. loadout은 3곳이고 **네이티브 `claude plugin tag`가 그중 2곳을 대조**하며, 남는 `metadata.version`은 **설치·실행 어디에도 안 쓰여 어긋나도 피해가 표시뿐**이다. 실제 사고가 한 번 나면 그때 만든다(§5.4.1) |
+| **`v0.2.0` 태그 형식**(codex 본뜨기) | codex의 `v1.0.4`는 **npm 관례**를 따른 것이다. 네이티브 `claude plugin tag`는 **`{name}--v{version}`**을 쓰며(저장소 하나에 플러그인이 여럿일 수 있으므로), 이 형식을 쓰면 **버전 일치 검증이 공짜로 딸려온다**(§3.8) |
+| **CI를 처음부터 붙이기** | 검증할 대상이 아직 없다. 첫 릴리스 전까지는 `validate`·`tag --dry-run`을 손으로 부르면 된다(각각 한 줄). **CI의 값어치는 "남이 PR을 보낼 때"와 "내가 잊었을 때" 나오는데 둘 다 아직 없다** |
+
+---
+
+## 16. 미해결 / 미래 리스크
+
+- **`_loadout` 커스텀 키**: 현재 버전은 무시하지만 보장된 계약이 아니다. Claude Code가 스키마 검증을 엄격하게 바꾸면 거부될 수 있다. 그 경우 상태를 `.claude/loadout.json` 별도 파일로 옮기고 똑같이 숨기면 된다 — 구조는 그대로고 저장 위치만 바뀐다.
+- **~~`skills-dir` 플러그인 개발 마찰~~ — 2026-07-17 해소(스킬 한정)**: 스킬 추가·수정은 **즉시 반영된다**(§5.3.2 정정). 이 리스크의 근거였던 "It will auto-load next session"은 **CLI가 출력하는 안내 문구였지 실측이 아니었다.** 다만 MCP는 여전히 재시작이 필요하고(§2.3) 훅은 미확인(§14.2 4번)이라, 그 둘을 만지는 동안에는 마찰이 남는다.
+- **`$schema` URL이 404다**(§3.9): `plugin.json`에 스캐폴드 표준대로 넣어뒀지만 실제로는 아무 값이 없다. 에디터 자동완성이 안 되고, 나중에 호스팅되면 저절로 작동한다. 무해하되 **그 URL을 근거로 스키마를 확인하려 들지 마라** — 바이너리의 Zod 정의가 유일한 진실이다.
+- **A1(조용한 증발)**: 팀이 `settings.json`을 처음 도입하는 그 한 번은 훅이 사후에 잡을 뿐, 사전 방지는 불가능하다. 데이터 손실은 없다(`apply` 한 번으로 복구).
+- **개발판·배포판 공존**: `loadout@skills-dir`(심볼릭 링크)와 `loadout@terryhong97`(설치본)가 동시에 있을 때 스킬이 충돌하는지 미확인. 첫 릴리스 때 확인하고, 그때까지는 검증 시 링크를 걷어낸다(§5.4).
+- **버전 세 곳 중 한 곳이 사각지대**(2026-07-17 하향 조정): `marketplace.json`에 두 개(`metadata.version`, `plugins[N].version`), `plugin.json`에 하나. **네이티브 `claude plugin tag`가 뒤의 둘을 대조해주지만 `metadata.version`은 안 본다**(실측 §3.8). 다만 그 값은 설치·실행 어디에도 쓰이지 않아 어긋나도 표시만 이상하다. **개정2판이 "릴리스 스크립트가 없으면 반드시 어긋난다"고 본 것은 과대평가였다** — 명령의 존재를 몰랐던 탓이다. 실제로 사고가 나면 그때 스크립트를 만든다(§5.4.1).
+- **`main` push = 즉시 배포**: 릴리스라는 별도 관문이 없다(§3.8). 태그도 version도 배포를 막지 못하므로, **미완성 코드를 `main`에 올리면 그 순간 사용자에게 나간다.** 브랜치 규율이 유일한 방어다. 저장소가 개인 소유라 셀프 머지가 자유롭다는 점에서 실제 리스크다.
+- **버전 의존성**: 모든 실측은 2.1.211 기준이다. Claude Code가 스코프 해석을 바꾸면 §2.1이 다시 뒤집힐 수 있다. `doctor`가 핵심 가정을 런타임에 검증하는 것을 고려할 만하다.
+
+---
+
+## 17. 네이밍 (2026-07-17 확정)
+
+**단일 어휘 `loadout`으로 통일한다.**
+
+```
+GitHub 저장소  TerryHong97/loadout             ~/projects/plugins/loadout/
+마켓플레이스   terryhong97                     .claude-plugin/marketplace.json 의 "name"
+플러그인       loadout                    plugins/loadout/.claude-plugin/plugin.json 의 "name"
+               → 최종 ID: loadout@terryhong97
+런타임 링크    ~/.claude/skills/loadout → ~/projects/plugins/loadout/plugins/loadout
+정의 파일      loadouts.json              ~/.claude/loadout/loadouts.json
+스킬           loadout:apply, loadout:sync, loadout:status, loadout:doctor,
+               loadout:add, loadout:drop, loadout:save,
+               loadout:list, loadout:new, loadout:edit, loadout:delete,
+               loadout:adopt
+항목           "backend 로드아웃"
+메타데이터     _loadout                   (워크트리 settings.json 안)
+```
+
+**마켓플레이스 이름이 `terryhong97`(제품명이 아니라 사람)인 이유:** 나중에 다른 도구를 같은 마켓플레이스에 얹을 수 있다(`something@terryhong97`). `openai-codex`는 코덱스 전용이라 제품명을 넣었지만, 개인 도구 모음은 사람 이름이 확장성이 좋다. GitHub 저장소 이름과 무관하므로(§5.2), 나중에 저장소를 `TerryHong97/claude-plugins`로 옮기거나 새로 만들어도 마켓플레이스 이름은 그대로 유지된다.
+
+**그리고 그 사람 이름은 GitHub 핸들과 일치해야 한다.** 아래 정정 기록이 그 이유다.
+
+> **정정 기록(2026-07-17) — 계정 존재를 확인하지 않았다:** 이 절의 이전 판은 저장소를 `terryh/loadout`, 마켓플레이스를 `terryh`로 **확정**했다. **`github.com/terryh`는 실존하는 남의 계정이었다** — 대만의 Terry Huang, 팔로워 35명, 저장소 55개의 활성 계정. 저작자의 실제 핸들은 `TerryHong97`이다.
+>
+> 그대로 갔다면 **README의 설치 명령이 없는 저장소를 가리키고**(`marketplace add terryh/loadout` → 실패), **`owner.url`이 남의 프로필을 가리켰을 것**이다. 뼈대를 만들며 git 커밋 identity를 정하다가 기존 저장소들의 설정을 들여다본 덕에 드러났다 — **찾으려던 것은 이메일이었지 이것이 아니었다.**
+>
+> **왜 놓쳤나:** `terryh`는 저작자의 자칭이고 git `user.name`이며 대화 내내 그렇게 불렸다. **자칭과 GitHub 핸들이 같으리라고 가정했고, 그 가정은 30초짜리 확인으로 검증할 수 있었는데 하지 않았다.** §8.1이 경고한 패턴이 메커니즘이 아니라 **네이밍**에서 반복된 것이다 — 이 문서는 스코프 해석과 git 인덱스 비트는 집요하게 실측했으면서, 저장소 주소가 실재하는지는 한 번도 묻지 않았다.
+>
+> **이름을 `terryhong97`로 바꾼 근거는 기술적 충돌이 아니다.** 마켓플레이스 이름과 GitHub 핸들은 별개 네임스페이스라 `terryh`를 써도 아무것도 깨지지 않는다(codex가 증명한다 — 저장소 `openai/codex-plugin-cc`, 마켓플레이스 `openai-codex`). 바꾼 이유는 **귀속의 정확성**이다: `loadout@terryh`를 보고 출처를 찾아간 사람은 엉뚱한 사람을 만난다. 이 프로젝트의 목표가 "오픈소스 제품처럼"(§1.1)인 이상, 이름이 저자를 가리키지 않으면 목표 자체가 훼손된다.
+
+### 17.1 왜 `loadout`인가
+
+- **의미가 정확하다.** "임무에 맞춰 고른 장비 세트" — 실제 동작과 일치한다. `preset`("미리 맞춰둔 설정값")은 카메라 프리셋을 연상시켜 실제보다 축소해 말하고, `profile`은 '사용자 프로필'과 겹친다. `mode`는 도구/설치 측면을 못 담고, `env`는 환경변수·conda와, `workspace`는 Claude Code가 이미 느슨히 쓰는 말과 겹친다.
+- **충돌이 없다.** Claude Code·git·npm 어디에도 이 개념이 없다.
+- **주변 어휘와 은유가 맞는다.** `_always`(기본 장비) / `extra`(추가 장착) / `adopt`(노획물 편입).
+- **비용:** 게임 용어라 공개 시 README 한 줄의 설명이 필요하다. 감수한다.
+
+### 17.2 왜 도구와 항목의 이름을 분리하지 않았나
+
+`loadout`이 도구 이름이자 항목 이름이라 `~/.claude/loadout/loadouts.json`("loadout의 loadouts")이 어색해 보인다. 항목을 `kit`/`set`/`rig`로 분리하는 안을 검토했으나 폐기했다.
+
+**이유:** 어색함은 파일 경로 한 곳에서만 나타나고 사용자는 그걸 거의 안 본다(보는 것은 `/loadout backend`). 반면 이름을 분리하면 문서·명령·대화에서 "로드아웃"과 "킷"을 매번 구분해 써야 하는 인지 비용이 계속 발생한다. **단어 하나를 아끼는 것보다 개념 하나를 아끼는 게 낫다.**
+
+`loadouts.json`이 개정판까지 `presets.json`으로 남아 있던 것은 이 압력 때문이었다 — 항목을 부를 다른 단어가 필요했던 것이다. 개정2판은 그 압력을 받아들이지 않고 개념을 하나로 유지한다.
+
+### 17.3 왜 스킬 이름을 비틀지 않았나
+
+`save`·`add`·`new`·`delete`는 전부 일반 동사라 오탐 위험이 크다. 그러나 **`disable-model-invocation: true`가 하위 스킬을 listing에서 아예 빼므로 오탐 경로가 성립하지 않는다**(§5.7). 이름을 방어 수단으로 쓸 이유가 없어졌고, 짧고 자연스러운 이름이 자동완성과 기억에 유리하다.
+
+**단 이 결정은 §14.1의 검증에 의존한다.** 만약 `disable-model-invocation`이 슬래시까지 막고 `skillOverrides` 대안도 실패하면, 오탐 방어를 description(TRIGGER/SKIP 패턴)으로 옮겨야 하며 그때 이름도 재검토 대상이 된다.
+
+---
+
+## 18. 한 문장 요약
+
+데스크톱의 자동 Git 워크트리와 Claude Code의 **`project` 스코프 `enabledPlugins`**를 결합하고, **커밋하지 않은 채 git에서 숨기면**(tracked면 `skip-worktree`, untracked면 `exclude`), 저장소 하나를 유지하면서 워크트리마다 다른 플러그인 조합을 켤 수 있다. **팀이 커밋한 원본이 기준선** 역할을 하여 전환·충돌·저장을 모두 해결하고, **유저 스코프는 항상 OFF**로 두어 워크트리에서만 켠다.

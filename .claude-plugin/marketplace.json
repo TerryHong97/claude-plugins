@@ -1,0 +1,23 @@
+{
+  "name": "terryhong97",
+  "owner": {
+    "name": "TerryHong97",
+    "url": "https://github.com/TerryHong97"
+  },
+  "metadata": {
+    "description": "TerryHong97's Claude Code plugins.",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "loadout",
+      "description": "Enable a different set of plugins in each git worktree. One repository, many loadouts.",
+      "version": "0.1.0",
+      "author": {
+        "name": "TerryHong97",
+        "url": "https://github.com/TerryHong97"
+      },
+      "source": "./plugins/loadout"
+    }
+  ]
+}
