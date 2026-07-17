@@ -1,7 +1,12 @@
 ---
 name: apply
-description: Apply a loadout to the current git worktree, replacing whatever it had.
-disable-model-invocation: true
+description: >-
+  Apply a named loadout — a saved set of Claude Code plugins — to the current git worktree,
+  replacing whatever loadout it had. TRIGGER only when the user names a loadout to put on
+  this worktree ("apply backend", "switch this worktree to frontend"). SKIP — this overrides
+  every trigger — when "apply" means anything else: applying a patch, a migration, a config,
+  a style, a fix, a suggestion, or a change to the user's own code. This skill only changes
+  which plugins are enabled in one worktree; it never edits code.
 ---
 
 # loadout:apply
@@ -9,7 +14,7 @@ disable-model-invocation: true
 Apply a loadout to **this worktree only**. This is also how you switch loadouts — the
 engine resets to the team's committed baseline first, so nothing accumulates.
 
-> **Status: skeleton.** `bin/loadout` is not implemented yet. See `docs/DESIGN.md` §6.3.
+> **Status: skeleton.** `bin/loadout` is not implemented yet. See `docs/loadout/DESIGN.md` §6.3.
 
 ## Run
 

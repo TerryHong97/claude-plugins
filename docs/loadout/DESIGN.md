@@ -8,8 +8,11 @@
 > - 개정판(2026-07-16): 공식 문서·이슈로 전제 검증. 무거운 "프리셋 매니저(A안)"에서 네이티브 `enabledPlugins`에 얹는 얇은 그룹 토글(B′안)로 좁힘.
 > - **개정2판(2026-07-17): 대상 환경(Claude Code Desktop 2.1.211)에서 직접 실측. 개정판의 핵심 전제 셋이 반증되어 메커니즘을 교체했다.** 아래 §2가 이 개정의 이유다.
 > - 개정2판 보정(2026-07-17, 같은 날 후속): **릴리스 경로를 실측**하여 §5.4를 정정했다. 개정2판이 미검증 추정으로 적은 것 둘이 틀렸다(버전 위치 개수, 태그 방식). §3.8이 실측이고 §5.4에 정정 기록이 있다. **핵심 메커니즘(§4)에는 영향이 없다 — 배포 절차만의 문제다.**
+> - **개정2판 3차 보정(2026-07-17, 뼈대 이후): 인터페이스 층과 저장소 구조가 뒤집혔다.** 반증 둘이 더 나왔다(통산 일곱·여덟). ⑦ **`disable-model-invocation`은 슬래시까지 죽인다** — 자동완성과 오탐 방어를 동시에 가질 수 없다(§3.10). ⑧ **네이티브 표준은 1:N 마켓플레이스다** — 참조 사례를 codex 하나만 본 탓에 §5.2와 §17이 서로 모순이었다(§3.11). §5.6·§5.7·§14.1·§17.3과 결정 16·19·20이 개정됐다. **핵심 메커니즘(§4)에는 이번에도 영향이 없다.**
 >
 > **명칭:** 2026-07-17 확정. 플러그인·스킬 네임스페이스·항목·정의 파일을 모두 `loadout` 계열로 통일한다(§17).
+>
+> **★ 이 문서를 읽는 법:** 여덟 번 뒤집혔고 그 기록을 지우지 않았다. **"정정 기록"이라 표시된 인용 블록은 전부 "한때 확신했다가 실측에 깨진 것"이다.** 결론만 필요하면 건너뛰어도 되지만, **새 결정을 내리기 전에는 읽어라** — 같은 함정이 반복해서 나온다(§8).
 
 ---
 
@@ -18,7 +21,7 @@
 1. **로드아웃 = 업무별 플러그인 묶음.** 워크트리마다 다른 묶음을 켠다. 저장소는 하나로 유지한다.
 2. **메커니즘:** 워크트리의 `.claude/settings.json`에 `enabledPlugins`를 `--scope project`로 쓰고, git에서 숨긴다(tracked면 `skip-worktree`, untracked면 `.git/info/exclude`). 팀이 커밋한 원본이 깨끗한 기준선 역할을 한다.
 3. **개정판과 달라진 점:** 개정판은 `settings.local.json`(local 스코프)을 쓰려 했으나, **local은 워크트리별이 아니라 저장소별**이라 격리가 0이었다. 실측으로 반증하고 `project` 스코프로 교체했다. 반증된 전제가 총 넷이다(§2).
-4. **배포:** GitHub 저장소 `TerryHong97/loadout` 하나가 마켓플레이스 `terryhong97`와 플러그인 `loadout`을 담는다 → `loadout@terryhong97`. 개발은 `~/projects/plugins/loadout/plugins/loadout` → `~/.claude/skills/loadout` 심볼릭 링크로 한다(§5.2~5.4).
+4. **배포:** GitHub 저장소 `TerryHong97/claude-plugins`가 마켓플레이스 `terryhong97` 하나를 담고, 그 안에 플러그인이 **여럿** 들어간다(`plugins/loadout/`이 첫 번째) → `loadout@terryhong97`. 개발은 `~/projects/claude-plugins/plugins/loadout` → `~/.claude/skills/loadout` 심볼릭 링크로 한다(§5.2~5.4).
 
 ---
 
@@ -393,6 +396,108 @@ hooks-handlers/on-session-start.ts   ← 핸들러 (별도 디렉터리)
 
 **`validate`도 버전을 대조한다는 것이 §5.4.1을 바꾼다** — 검증자가 `tag` 하나가 아니라 둘이다. 그리고 **`plugin.json`이 이긴다**는 우선순위가 확정됐다: 엔트리 version은 표시용이고, 어긋나도 설치는 plugin.json을 따른다. **`metadata.version`이 사각지대라는 §5.4.1의 결론은 그대로다**(둘 다 안 본다).
 
+### 3.10 리스팅 = 슬래시 레지스트리 (2026-07-17 3차 실측) ★ 이 설계에서 가장 값비싼 실측
+
+**이 절이 §5.5·§5.6·§5.7·§17.3을 한꺼번에 다시 세운다.** 이전 판은 "리스팅 노출"과 "슬래시 호출"을 **독립된 두 축**으로 보고, `disable-model-invocation`이 앞의 것만 끄고 뒤의 것은 남긴다고 적었다. **하나의 축이었다.**
+
+#### 실측 셋
+
+| # | 방법 | 결과 |
+|---|---|---|
+| 1 | 사용자가 편집기에서 `/loadout:apply` 입력 (`disable-model-invocation: true` 상태) | **`Unknown command: /loadout:apply`** — 자동완성에도 안 뜨고 실행도 안 됨 |
+| 2 | `disable-model-invocation` 제거 후 `claude -p "/loadout:apply"` | **작동함.** 스킬이 로드되고 왜 못 돌리는지 보고 |
+| 3 | `commands/probe-cmd.md` 심고 `claude -p "/loadout:probe-cmd"` | **작동함.** Skill 도구를 안 거치고 본문이 인라인 확장 |
+
+**1번이 결정적이다.** 바이너리 문자열은 `user-invocable only (disable-model-invocation) ... workers cannot invoke it via the [Skill] tool`이라 적어 **`/name`은 남는다고 읽혔다.** 실측에서 슬래시까지 죽었다.
+
+#### 왜 그런가 — 메커니즘 하나
+
+**슬래시 파서는 별도 레지스트리를 갖지 않는다. 모델의 스킬 리스팅을 그대로 읽는다.** 하니스의 지시문이 이를 직접 말한다 — **"Only use skills listed in the user-invocable skills section"**. 그래서 리스팅에서 빠지면 파서도 그 이름을 모르고, `Unknown command`가 난다.
+
+```
+리스팅에 있다  ─┬─→ 모델이 본다   → description 매칭 → 강제 호출 (오탐 표면)
+                └─→ 슬래시가 안다 → /name 자동완성·실행 (사용자 편의)
+
+리스팅에서 뺀다 ─→ 둘 다 사라진다   ← disable-model-invocation 이 하는 일
+```
+
+**즉 `disable-model-invocation`은 "모델 호출을 끈다"가 아니라 "리스팅에서 뺀다"이다.** 이름이 동작을 오도한다.
+
+**따라서 이것이 이 시스템의 법칙이다:**
+
+> **슬래시가 살아있다 ⟺ 리스팅에 실린다 ⟺ 오탐 표면이 생긴다.**
+>
+> 셋은 같은 것의 세 얼굴이다. **둘만 고르는 조합은 존재하지 않는다.**
+
+#### 세 번째 컴포넌트 — `commands/`
+
+`skills/`와 별개로 **`commands/*.md`**가 존재한다(실측: `claude-md-management`는 `skills/claude-md-improver/SKILL.md`와 `commands/revise-claude-md.md`를 **둘 다** 가진다). `name:` 필드가 없고 `description` + 프롬프트 본문뿐이다.
+
+**그러나 command도 같은 법칙을 따른다.** 두 가지가 실측됐다.
+
+```
+① 리스팅에 실린다      claude -p "이름에 loadout 든 스킬 전부 나열"
+                       → loadout / loadout:apply / loadout:probe-cmd   ← command 가 섞여 나옴
+
+② 오탐으로 발화한다    description 을 "Reverse the characters in a string of text" 로 바꾸고
+                       claude -p "Reverse the characters in the string: hello world"
+                       → PROBE-FIRED-ZZYZX                             ← 이름을 안 댔는데 호출됨
+```
+
+**②가 §8.2를 지킨 실험이다** — 이름을 대지 않았고, 자연어가 description에 매칭되는 진짜 오탐 경로를 그대로 탔다. `skillOverrides` 때의 무효한 실험과 반대다.
+
+#### 비용 — 방어와 토큰은 같은 축이다
+
+| 컴포넌트 | always-on | on-invoke | 호출 경로 |
+|---|---|---|---|
+| 스킬 + `disable-model-invocation` | **0** (리스팅 제외) | — | 없음 (슬래시도 죽음) |
+| 스킬 (disable 없음) | **~190** | ~350 | Skill 도구 → SKILL.md 로드 |
+| command | **~30** | ~60 | 본문 인라인 확장 |
+
+**~190 대 ~30의 차이는 컴포넌트 종류가 아니라 description 길이다.** loadout의 `apply` 스킬은 TRIGGER/SKIP 방어 문단을 담아 길고, 프로브 command는 한 줄이었다. **command에 같은 방어 문단을 넣으면 같은 ~190을 낸다.**
+
+> **그러므로 토큰을 아끼는 유일한 방법은 방어를 줄이는 것이다.** 둘은 독립 변수가 아니라 같은 변수(=리스팅에 실리는 description의 길이)의 두 이름이다. §5.6의 이전 판이 "토큰"과 "오탐 표면"을 표의 별도 행으로 나란히 적은 것 자체가 오해였다.
+
+#### `details`는 이 구분을 못 한다
+
+`claude plugin details`는 command를 **Skills 인벤토리에 섞어 센다**(실측: `Skills (2) apply, probe-cmd`). 그리고 여전히 **루트 `SKILL.md`(`skills: ["./"]`)를 누락한다**(§3.9). 컴포넌트 구성을 `details`로 파악하지 마라 — 디렉터리를 직접 봐라.
+
+### 3.11 1:N 마켓플레이스가 표준이다 (2026-07-17 3차 실측)
+
+**`claude-plugins-official`을 열어보고 §5.2의 전제가 무너졌다.** 이전 판은 참조 사례로 `openai/codex-plugin-cc`(1:1) **하나만** 봤다.
+
+| 항목 | `claude-plugins-official` | `openai-codex` |
+|---|---|---|
+| 플러그인 수 | **255** (로컬 51 + 외부 204) | 1 |
+| `metadata` 블록 | **★ 아예 없음** | `{description, version}` |
+| 엔트리에 `version` | **255개 중 14개뿐** (선택 항목) | 있음 |
+| 최상위 키 | `$schema`·`name`·`description`·`owner`·**`renames`**·`plugins` | `name`·`owner`·`metadata`·`plugins` |
+| 소스 디렉터리 | `./plugins/` + `./external_plugins/` **둘** | `./plugins/` |
+
+**외부 참조가 204개다** — 마켓플레이스는 코드 보관소가 아니라 **목차**다.
+
+```json
+{"source": "git-subdir", "url": "https://github.com/42Crunch-AI/claude-plugins.git",
+ "path": "plugins/api-security-testing", "ref": "v1.5.5", "sha": "30287f5e..."}
+```
+
+#### 파일 배치 표준 (로컬 플러그인 51개 기준)
+
+| 파일 | 플러그인 안 | 저장소 루트 |
+|---|---|---|
+| `LICENSE` | **40/51** | 있음 |
+| `README.md` | **39/51** | 있음 (마켓플레이스 소개) |
+| `CHANGELOG.md` | **0/51** | 없음 |
+| `docs/` | **0/51** | 없음 |
+
+**`CHANGELOG`를 아무도 안 쓴다.** 1:1인 codex만 가진다 — 저장소 하나에 플러그인이 여럿이면 "저장소의 변경 이력"이 무의미하기 때문이다. loadout은 **플러그인 단위**로 둔다(`plugins/loadout/CHANGELOG.md`). 관례에는 없지만 §1.1의 목표상 필요하고, 플러그인 안에 두면 1:N에서도 의미가 성립한다.
+
+**`docs/`는 저장소 루트에 둔다.** 플러그인 디렉터리는 통째로 스캔 대상이라(§5.3) 안에 넣으면 안 된다.
+
+#### 태그 접두사가 1:N의 증거다
+
+`claude plugin tag`가 만드는 것은 `v0.1.0`이 아니라 **`loadout--v0.1.0`**이다(§3.8). **이름 접두사가 붙는 이유가 저장소 하나에 플러그인이 여럿이기 때문이다.** 1:1이면 접두사가 필요 없다 — codex가 `v1.0.4`를 쓰는 이유다. **네이티브 도구의 태그 형식이 1:N을 전제하고 있었는데, 그 형식을 §3.8에서 실측해놓고도 구조가 1:N이라는 함의를 읽지 못했다.**
+
 ---
 
 ## 4. 핵심 메커니즘
@@ -551,57 +656,65 @@ user  <  project  <  local
 
 **구분 기준:** `CLAUDE_PLUGIN_DATA`는 **플러그인이 만든 캐시·상태**(사라져도 재생성됨)용이다. `loadouts.json`은 **사용자가 만든 자산**(사라지면 안 됨)이다. 후자는 플러그인 ID와 무관한 고정 경로에 둔다.
 
-### 5.2 저장소 레이아웃 — 오픈소스 배포 전제
+### 5.2 저장소 레이아웃 — 마켓플레이스 하나, 플러그인 여럿 (1:N)
 
 **목표: GitHub에 배포하고 오픈소스 제품처럼 유지·보수한다.**
 
-`openai/codex-plugin-cc`의 구조를 참조한다(실측). **저장소 하나가 마켓플레이스 하나를 담고, 그 안에 플러그인이 들어간다.**
+**저장소 하나가 마켓플레이스 하나를 담고, 그 안에 플러그인이 여럿 들어간다.** `loadout`은 그중 첫 번째다. 참조 사례는 `anthropics/claude-plugins-official`(플러그인 255개, §3.11 실측)이다.
 
 ```
 ~/projects/
     some-app/  another-app/  ...           ← 일반 프로젝트들
-    plugins/                               ← 플러그인 프로젝트를 모으는 분류 폴더
-                                             (git repo 아님. 단순 디렉터리)
-        loadout/                           ← ★ 저장소 루트 = 작업 시작 디렉터리
-                                             GitHub: TerryHong97/loadout
-            .claude-plugin/marketplace.json    ← { "name": "terryhong97",
-                                                   "plugins": [{ "name": "loadout",
-                                                                 "source": "./plugins/loadout" }] }
-            plugins/loadout/               ← ★ 실제 플러그인. 링크 대상
+    claude-plugins/                        ← ★ 저장소 루트 = 작업 시작 디렉터리
+                                             GitHub: TerryHong97/claude-plugins
+        .claude-plugin/marketplace.json    ← { "name": "terryhong97",
+                                               "plugins": [{ "name": "loadout",
+                                                             "source": "./plugins/loadout" }] }
+        plugins/
+            loadout/                       ← ★ 첫 번째 플러그인. 링크 대상
                 .claude-plugin/plugin.json ← name·version·license·keywords·skills:["./"]
                 SKILL.md                   ← 루트 (모델 호출 허용)
-                skills/apply/SKILL.md      ← disable-model-invocation: true
+                skills/apply/SKILL.md      ← 하위 스킬 (§5.7 — description 이 방어)
                 skills/… (12개)            ← 이 디렉터리는 자동 스캔됨 (§3.9)
                 hooks/hooks.json           ← 훅 '선언' (§3.9 — 스캐폴드 표준)
                 hooks-handlers/session-start.py  ← 훅 '핸들러' (별도 디렉터리)
                 bin/loadout                ← 엔진 스크립트
-            tests/                         ← bin/loadout 단위 테스트 (셸)
-            evals/                         ← 스킬 의도 판정 (claude plugin eval — §5.4.2)
-            docs/DESIGN.md                 ← 이 문서
-            README.md  LICENSE  CHANGELOG.md
-            .github/workflows/             ← CI. validate --strict + tag --dry-run + tests
-                                             (첫 릴리스 이후 — §5.4.2)
-        <다음 플러그인>/                    ← 나중에 도구가 늘면 여기 나란히
+                README.md  LICENSE  CHANGELOG.md   ← ★ 플러그인마다 (§3.11)
+            <다음 플러그인>/                ← 나중에 도구가 늘면 여기 나란히
+        docs/loadout/DESIGN.md             ← ★ 루트에. 플러그인 안에 넣으면 스캔됨
+        tests/  evals/                     ← 플러그인별 하위로 나눠질 수 있음
+        README.md  LICENSE                 ← 마켓플레이스 소개 + 저장소 라이선스
+        .github/workflows/                 ← CI (첫 릴리스 이후 — §5.4.2)
 ```
 
-**`plugins/` 두 개가 다른 것이다.** 바깥 `~/projects/plugins/`는 **로컬 분류 폴더**로 git과 무관하며 GitHub에 올라가지 않는다. 안쪽 `loadout/plugins/loadout/`은 **저장소 내부 구조**로 `marketplace.json`의 `source`가 가리키는 곳이다(codex의 `plugins/codex`와 같은 관례).
+**`~/projects/plugins/` 분류 폴더는 없다.** 마켓플레이스가 하나면 저장소도 하나라 분류할 대상이 없다. 저장소 자체가 `~/projects/claude-plugins/`로 바로 온다.
+
+**`README`·`LICENSE`는 플러그인마다 둔다**(§3.11 실측: 40/51, 39/51). 플러그인은 개별로 설치되므로 자기 문서와 라이선스를 자기가 들고 다녀야 한다. **`docs/`는 루트에 둔다** — 플러그인 디렉터리는 통째로 스캔되기 때문이다(§5.3).
 
 **이름 4개는 서로 무관하다.** 각 층이 자기 JSON에 자기 이름을 적는다. 경로는 이름과 아무 관계가 없다.
 
 ```
-GitHub 저장소   TerryHong97/loadout        ← 주소 (clone 대상)
-  └ 마켓플레이스  terryhong97              ← marketplace.json 의 "name"
-      └ 플러그인   loadout            ← plugin.json 의 "name"
-          └ 스킬   loadout:apply      ← SKILL.md 의 "name"
+GitHub 저장소   TerryHong97/claude-plugins  ← 주소 (clone 대상)
+  └ 마켓플레이스  terryhong97               ← marketplace.json 의 "name"
+      └ 플러그인   loadout                  ← plugin.json 의 "name"      (여럿 중 하나)
+          └ 스킬   loadout:apply            ← SKILL.md 의 "name"
 
 최종 ID: loadout@terryhong97   = <플러그인>@<마켓플레이스>
 ```
 
-참조 사례에서 넷이 전부 다르다는 것이 확인된다: 저장소 `openai/codex-plugin-cc` / 마켓플레이스 `openai-codex` / 플러그인 `codex` / 경로 `plugins/codex` → `codex@openai-codex`.
+참조 사례에서 넷이 전부 다르다는 것이 확인된다: 저장소 `anthropics/claude-plugins-official` / 마켓플레이스 `claude-plugins-official` / 플러그인 `vercel` / 경로 `plugins/vercel` → `vercel@claude-plugins-official`.
 
-`claude plugin marketplace add TerryHong97/loadout`을 실행하면 Claude Code가 그 저장소를 clone하고 `.claude-plugin/marketplace.json`을 읽어 **거기 적힌 `name`으로** 등록한다. 저장소 이름이 아니다.
+`claude plugin marketplace add TerryHong97/claude-plugins`를 실행하면 Claude Code가 그 저장소를 clone하고 `.claude-plugin/marketplace.json`을 읽어 **거기 적힌 `name`으로** 등록한다. 저장소 이름이 아니다.
 
-**왜 마켓플레이스 이름이 `terryhong97`(제품명이 아니라 사람 이름)인가:** 나중에 다른 도구를 만들면 같은 마켓플레이스에 얹을 수 있다(`something@terryhong97`). `openai-codex`는 코덱스 전용이라 제품명을 넣었지만, 개인 도구 모음은 사람 이름이 확장성이 좋다.
+**왜 마켓플레이스 이름이 `terryhong97`(제품명이 아니라 사람 이름)인가:** 도구가 늘면 같은 마켓플레이스에 얹는다(`something@terryhong97`). `openai-codex`는 코덱스 전용이라 제품명을 넣었지만, 개인 도구 모음은 사람 이름이 확장성이 좋다. **이 논거는 1:N을 전제하는데, 이전 판의 구조는 1:1이었다** — 아래 정정 기록이 그 모순이다.
+
+> **정정 기록(2026-07-17, 3차) — 참조 사례를 하나만 봤다:** 이 절의 이전 판은 **"저장소 하나 = 마켓플레이스 하나 + 플러그인 하나"**(결정 19)를 확정하고, 저장소를 `TerryHong97/claude-plugins`, 작업 경로를 `~/projects/claude-plugins/`으로 잡았다. **`openai/codex-plugin-cc`(1:1) 하나만 참조 사례로 삼은 결과다.** 바로 옆에 `claude-plugins-official`(1:N, 플러그인 255개)이 등록되어 있었고 §6.1이 그것을 나열까지 했는데 열어보지 않았다.
+>
+> **문서 안에 모순이 이미 있었다.** §17이 "마켓플레이스를 `terryhong97`로 두면 다른 도구를 얹을 수 있다"고 확장성을 논거로 들었는데, §5.2의 1:1 구조에서는 **그 확장이 불가능하다**(도구가 늘면 마켓플레이스도 는다). 두 절이 반대 방향을 보고 있었고, `~/projects/claude-plugins/`이라는 어색한 경로 — 저장소 이름이 `loadout`인데 그 안에 `plugins/loadout`이 또 있는 — 이 그 증상이었다. **사용자가 이 어색함을 짚어서 드러났다.**
+>
+> **§3.8에 증거가 이미 있었다.** 태그 형식 `{name}--v{version}`의 이름 접두사는 **저장소 하나에 플러그인이 여럿일 때만 필요하다.** 그 형식을 실측해 적어놓고도 함의를 읽지 않았다.
+>
+> **이득:** 1:N으로 가면 `metadata.version`을 안 쓰게 되어(§3.11 — `claude-plugins-official`은 `metadata` 자체가 없다) **§5.4.1의 사각지대가 통째로 사라진다.** 구조 오류를 고치니 별개로 보였던 리스크가 딸려 없어졌다.
 
 ### 5.3 개발 구조 — 심볼릭 링크
 
@@ -610,7 +723,7 @@ Claude Code는 `~/.claude/skills/` 안에 있는 것만 스킬로 인식한다. 
 **심볼릭 링크가 작동한다**(실측: `~/.claude/skills/linktest` → 외부 경로 → `linktest@skills-dir | enabled=True | installPath=~/.claude/skills/linktest`).
 
 ```bash
-ln -s ~/projects/plugins/loadout/plugins/loadout ~/.claude/skills/loadout
+ln -s ~/projects/claude-plugins/plugins/loadout ~/.claude/skills/loadout
 ```
 
 **링크 대상은 저장소 루트가 아니라 `plugins/loadout/`이다.** 루트를 링크하면 `tests/`·`docs/`·`.github/`까지 플러그인으로 스캔된다.
@@ -631,7 +744,7 @@ ln -s ~/projects/plugins/loadout/plugins/loadout ~/.claude/skills/loadout
 
 ```bash
 rm ~/.claude/skills/loadout
-ln -s ~/projects/plugins/loadout/.claude/worktrees/<이름>/plugins/loadout ~/.claude/skills/loadout
+ln -s ~/projects/claude-plugins/.claude/worktrees/<이름>/plugins/loadout ~/.claude/skills/loadout
 ```
 
 **권장: A.** 혼자 개발하는 개인 도구에 여러 브랜치를 동시에 열 일이 드물고, 링크가 고정이라 관리할 것이 없다. 여러 기능을 동시에 진행해야 하면 C로 전환한다.
@@ -653,7 +766,7 @@ ln -s ~/projects/plugins/loadout/.claude/worktrees/<이름>/plugins/loadout ~/.c
 
 #### 5.3.3 테스트는 다른 곳에서
 
-**작성 장소와 실행 장소가 다르다.** `~/projects/plugins/loadout/`에서 `/loadout apply backend`를 쳐봐야 의미가 없다 — 여기엔 팀 설정도, 워크트리도, 로드아웃을 걸 이유도 없다. **워크트리가 실제로 여러 개 있는 다른 프로젝트에서 테스트해야 한다.** 개정판 §8.3의 통찰이 그대로 유효하다.
+**작성 장소와 실행 장소가 다르다.** `~/projects/claude-plugins/`에서 `/loadout apply backend`를 쳐봐야 의미가 없다 — 여기엔 팀 설정도, 워크트리도, 로드아웃을 걸 이유도 없다. **워크트리가 실제로 여러 개 있는 다른 프로젝트에서 테스트해야 한다.** 개정판 §8.3의 통찰이 그대로 유효하다.
 
 #### 5.3.4 `skills-dir` 플러그인의 성질
 
@@ -689,23 +802,23 @@ claude plugin update loadout@terryhong97              # "restart required to app
 
 **3번과 4번의 순서가 뒤바뀌면 안 된다.** 태그가 가리키는 커밋이 원격에 없는 상태가 잠시 생기지만, 반대로 하면(먼저 `git push`) 검증을 통과하지 못한 코드가 이미 사용자에게 나가 있게 된다. **검증이 배포보다 앞서야 한다.**
 
-#### 5.4.1 version은 3곳이다 — 그중 2곳만 네이티브가 지켜준다
+#### 5.4.1 version은 2곳이다 — 그리고 네이티브가 둘 다 대조한다
 
 ```json
 // .claude-plugin/marketplace.json
 {
-  "metadata": { "version": "0.2.0" },                    // ① ★ 아무도 검증 안 함
-  "plugins": [{ "name": "loadout", "version": "0.2.0" }] // ②  tag 가 대조
+  "metadata": { "description": "…" },                   // ★ version 없음 (§3.11)
+  "plugins": [{ "name": "loadout", "version": "0.2.0" }] // ①  tag·validate 가 대조
 }
 // plugins/loadout/.claude-plugin/plugin.json
-{ "version": "0.2.0" }                                   // ③  tag 가 대조
+{ "version": "0.2.0" }                                   // ②  tag·validate 가 대조 · 설치 시 이김
 ```
 
-`claude plugin tag`는 **②와 ③만 대조한다**(실측: 출력에 `metadata.version` 언급 없음). ①은 사각지대다.
+**`metadata.version`을 쓰지 않는다.** 1:N 구조에서 "마켓플레이스 버전"은 의미가 없다 — 플러그인마다 버전이 따로 논다. 참조 사례가 이를 확증한다: `claude-plugins-official`은 **`metadata` 블록 자체가 없고**, 엔트리 `version`도 255개 중 14개만 갖는다(§3.11). 반면 1:1인 codex는 `metadata.version`을 갖는다 — **1:1일 때만 성립하는 필드였다.**
 
-**대응:** 첫 릴리스까지는 `tag --dry-run` + 눈으로 확인으로 충분하다. 3곳뿐이고 릴리스가 잦지 않다. **①이 실제로 어긋나는 사고가 한 번이라도 나면** 그때 codex의 `bump-version.mjs`를 본떠 스크립트를 만든다(그 스크립트가 정확히 이 문제 때문에 존재한다 — 5곳을 한 번에 set하고 `--check`로 CI에서 검증).
+**결과: 사각지대가 0이다.** 남은 2곳은 `tag`와 `validate`가 **둘 다** 대조한다(§3.9). 그리고 우선순위도 확정됐다 — 어긋나면 **`plugin.json`이 이기고 엔트리 version은 조용히 무시된다**(`calculatePluginVersion precedence`).
 
-**지금 스크립트를 안 만드는 이유:** ②③은 네이티브가 막고, ①이 어긋나도 **동작에 영향이 없다**(설치·실행 어디에도 안 쓰인다 — 마켓플레이스 자체의 표시용). 즉 사각지대의 피해가 "표시가 이상함"에 그친다. 코드를 먼저 쓸 근거가 못 된다.
+> **정정 기록(2026-07-17, 3차):** 이 절의 이전 판은 "version은 3곳이고 그중 `metadata.version`은 아무도 검증 안 하는 사각지대"라 적었고, §16이 이를 미래 리스크로 올렸다. **구조를 1:N으로 고치니 그 필드를 쓸 이유 자체가 사라져 리스크가 통째로 없어졌다.** 사각지대는 진짜였지만 **원인이 검증 도구의 부족이 아니라 구조의 오류**였다 — 1:1 전제가 아니었으면 애초에 그 필드를 안 썼다. **문제를 문제의 층위에서 풀지 않고 한 층 아래에서 방어책을 궁리하고 있었던 셈이다**(스크립트를 만들지 여부를 두 판에 걸쳐 논의했다).
 
 #### 5.4.2 CI (첫 릴리스 이후)
 
@@ -750,29 +863,42 @@ claude plugin update loadout@terryhong97              # "restart required to app
 
 ### 5.6 왜 플러그인 + 하위 스킬인가
 
-| | 플러그인 + 하위 스킬 | 스킬 하나 + `argument-hint` |
+**§3.10의 법칙이 이 선택지를 다시 정의한다.** 슬래시·리스팅·오탐은 하나의 축이므로, 표의 행들이 서로 독립이 아니다. **"자동완성을 갖는다"와 "오탐 표면을 만든다"는 같은 칸이다.**
+
+| | 루트 + 하위 스킬 12개 | 루트 스킬 하나 |
 |---|---|---|
-| 매 세션 토큰 | **~루트 1개분** (아래) | ~50 |
-| 자동완성 | `loadout:` 치면 하위 전부 나열 | 힌트 문자열 한 줄 |
-| 모델 오탐 표면 | **1개** (§5.7) | 1개 |
-| 자기 자신을 끄는 문제 | 있음 | **있음 (동일)** |
+| 매 세션 토큰 | **~190 × 13 ≈ 2.5k** | **~190** |
+| 자동완성 | `/loadout:` 치면 12개 나열 | `/loadout` 하나 |
+| 모델 오탐 표면 | **13개** | **1개** |
+| 오탐 방어 | 각 description의 TRIGGER/SKIP (§5.7) | 루트 description 하나 |
+| 자기 자신을 끄는 문제 | 있음 | 있음 (동일) |
 
-**플러그인 방식 채택.** 자동완성 이점이 크고, 토큰 차이는 애초에 걱정한 것보다 훨씬 작다.
+**하위 스킬 방식 채택**(2026-07-17, 사용자 결정). 근거는 **발견 가능성**이다 — `/loadout:` 하나로 12개 명령이 눈앞에 나열되는 것은 문서를 읽지 않는 사용자에게 결정적이고, §1.1의 "오픈소스 제품처럼"이 겨냥하는 것이 바로 그 사용자다. **대가는 명확하다: 토큰 2.3k와 오탐 표면 12개.** 후자는 §5.7이 description으로 막는다.
 
-> **정정(2026-07-17):** 이 표의 이전 판은 "매 세션 ~715 토큰 / 오탐 표면 14개"라 적고 "665 차이는 무시 가능"이라 결론지었다. **둘 다 과대평가였다.** ~715는 `superpowers`(스킬 14개)에서 잰 값인데, 그 스킬들은 **전부 listing에 실린다.** loadout의 하위 12개는 `disable-model-invocation: true`라 **listing에서 빠지고**(§14.1 확인됨), 실리지 않는 description은 토큰을 쓰지 않는다. 따라서 **always-on 비용은 사실상 루트 스킬 description 하나**다. 오탐 표면이 12개에서 1개로 준 것과 **같은 원인**이며, 애초에 두 수치는 독립이 아니었다 — 오탐도 토큰도 "listing에 실리는가"의 함수다.
+**루트 스킬을 없애지 않는다.** 자연어("지금 워크트리 뭐 켜져 있어?")는 슬래시로 못 오고, 12개 중 어느 것인지 판정할 주체가 필요하다(§5.5의 2층).
+
+> **정정(2026-07-17, 3차) — 이 절의 근거가 두 번 뒤집혔다.** 개정2판은 "~715 토큰 / 오탐 14개"라 적었다. 2차 정정은 `disable-model-invocation`이 리스팅에서 빼주므로 **"always-on 비용은 사실상 루트 하나, 오탐 표면 1개"**라 고쳤다 — 그리고 그것이 **하위 스킬 구조를 채택한 유일한 근거**였다(자동완성은 얻고 오탐은 안 얻는다).
+>
+> **3차 실측에서 그 조합이 존재하지 않음이 드러났다**(§3.10). `disable-model-invocation`을 걸면 슬래시도 죽어 자동완성이 0이 되고, 떼면 오탐 12개가 부활한다. **2차 정정은 "공짜 점심이 있다"고 결론지은 셈이고, 그 결론이 구조 결정을 지탱하고 있었다.** 이제 근거는 "공짜라서"가 아니라 **"값을 치를 만해서"**다 — 훨씬 약하지만 정직하다.
+>
+> **눈여겨볼 것:** 2차 정정은 실측(§14.1 — 리스팅에서 빠지는 것)에 기반했고 그 실측 자체는 **옳았다.** 틀린 것은 거기서 "그러므로 슬래시는 남는다"로 건너뛴 **추론**이었고, 근거는 바이너리 문자열의 `user-invocable only`라는 표현이었다. **§8.1은 "문서를 믿지 마라"인데, 이번엔 실측을 하고도 그 옆의 문서 표현으로 나머지 절반을 메웠다.** 실측한 절반이 옳았던 것이 나머지 절반의 신뢰도를 올려줬다 — §5.4(다섯 번째 반증)에서 "잘 검증된 문서 안의 미검증 절이 신뢰도에 무임승차한다"고 적은 것과 **같은 일이 한 문단 안에서 일어났다.**
 
 #### `details`로 이걸 재검증하지 마라
 
-`claude plugin details`는 always-on/on-invoke 토큰을 투사해주지만, **loadout 구조에서는 정확히 거꾸로 센다**(§3.9 실측).
+`claude plugin details`는 always-on/on-invoke 토큰을 투사해주지만 **두 가지를 틀린다**(§3.9·§3.10 실측).
 
 ```
-details 가 말하는 것:   apply  always-on ~40      루트 SKILL.md  (누락, 0)
-실제로 실리는 것:       apply  0 (listing 제외)   루트 SKILL.md  description 전문
+details 가 말하는 것:   apply ~190       루트 SKILL.md (누락, 0)     command 를 Skill 로 셈
+실제로 실리는 것:       apply ~190 ✔     루트 SKILL.md description 전문
 ```
 
-**두 오차가 같은 방향으로 겹친다** — 리스팅에 실리는 유일한 것을 안 세고, 안 실리는 것을 센다. 도구가 고장난 게 아니라 `disable-model-invocation`과 `skills: ["./"]`를 고려하지 않을 뿐이다. 토큰 예산이 실제로 중요해지면 **리스팅에 뭐가 실렸는지를 직접 보는 것**이 유일하게 정확하다.
+**`apply` 쪽은 이제 맞는다**(`disable-model-invocation`을 뗐으므로 실제로 리스팅에 실린다). **남은 오차는 루트 스킬 누락 하나**다 — `skills: ["./"]`를 인벤토리가 안 센다. 따라서 `details`의 always-on 합계는 **항상 루트 description 하나만큼 과소**다. 토큰 예산이 실제로 중요해지면 **리스팅에 뭐가 실렸는지 직접 보는 것**(`claude -p`로 새 세션에 물어보기 — §3.10)이 유일하게 정확하다.
 
-### 5.7 오탐 차단 — `disable-model-invocation`
+#### 네 번째 선택지 — `commands/` (미결)
+
+§3.10에서 `commands/*.md`라는 별도 컴포넌트가 드러났다. **같은 슬래시를, 같은 오탐 위험으로, 그러나 다른 호출 경로로 준다.** 하위 12개를 스킬로 둘지 command로 둘지는 **아직 결정되지 않았다**(§14.3).
+
+### 5.7 오탐 차단 — description이 유일한 방어다
 
 스킬 매칭의 성질이 오탐을 위험하게 만든다.
 
@@ -786,35 +912,50 @@ details 가 말하는 것:   apply  always-on ~40      루트 SKILL.md  (누락,
 
 `loadout:save`가 "이거 저장해줘"에, `loadout:add`가 "추가해줘"에 걸릴 수 있다. 오탐 경로는 항상 **① 모델이 listing에서 스킬을 본다 → ② description이 매칭된다 → ③ 강제 호출**이다.
 
-**해법: 모든 하위 스킬에 `disable-model-invocation: true`.**
+#### 폐기된 해법 — `disable-model-invocation`
+
+이 절의 이전 판은 **모든 하위 스킬에 `disable-model-invocation: true`**를 걸어 경로 ①을 끊는 것을 해법으로 삼았다. 근거는 바이너리 문자열이었다.
 
 ```
 "is user-invocable only (disable-model-invocation) ... workers cannot invoke it
  via the [Skill] tool due to disable-model-invocation"
 ```
 
-**설정으로도 제어 가능하다** (frontmatter가 실패할 경우의 대안):
+**`user-invocable only`가 "`/name`은 살아있다"로 읽혔다. 틀렸다** — §3.10의 실측 1번에서 `/loadout:apply`가 **`Unknown command`**로 죽었다. 리스팅에서 빠지면 슬래시 파서도 그 이름을 모른다. **`disable-model-invocation`을 걸면 하위 스킬은 모델도 못 부르고 사용자도 못 부르는, 아무도 열지 않는 마크다운 파일이 된다.**
+
+`skillOverrides` 대안(`user-invocable-only`)도 **배포판에는 못 쓴다** — 사용자 `settings.json`의 설정이라 플러그인이 자기에게 걸 수 없다. 개인 환경에서만 유효하다(§14.3).
+
+#### 현재 해법 — description의 TRIGGER/SKIP
+
+**오탐 표면 13개를 그대로 안고, description으로 막는다.** 예산은 1536자이고(위 문자열), 매칭 대상이 **이름이 아니라 description**이므로(같은 문자열) 이름을 비틀 필요는 없다 — `save`·`add`·`new` 그대로 간다(§17.3).
+
+패턴은 `claude-api` 스킬을 참조한다 — **`SKIP overrides all triggers`**. 실제 `skills/apply/SKILL.md`가 이 형태다.
 
 ```
-skillOverrides — Per-skill listing overrides keyed by skill name.
-  "name-only"            description 없이 이름만 나열
-  "user-invocable-only"  모델에게서 숨기지만 /name 은 유지    ← 오탐 경로 ①을 막음
-  "off"                  둘 다 숨김
-  Absent = on
+TRIGGER only when the user names a loadout to put on this worktree
+  ("apply backend", "switch this worktree to frontend").
+SKIP — this overrides every trigger — when "apply" means anything else:
+  applying a patch, a migration, a config, a style, a fix, a suggestion,
+  or a change to the user's own code.
+This skill only changes which plugins are enabled in one worktree; it never edits code.
 ```
 
-둘은 **강도가 다르다.** frontmatter는 Skill 도구 호출 자체를 차단하고(하드), 설정은 listing에서만 제외한다(소프트). 오탐은 listing을 경유하므로 **소프트만으로도 목적은 달성된다.**
+**세 부분이 다 필요하다.** TRIGGER는 좁은 예시를, SKIP은 **넓은 반례**를, 마지막 줄은 **범위 선언**(이 스킬이 무엇을 안 하는지)을 준다. 오탐이 위험한 이유가 강제 호출이므로, **반례가 예시보다 중요하다.**
 
-**결과:** 오탐 표면이 12개에서 **루트 스킬 1개**로 줄어든다. 그래서 스킬 이름을 오탐 회피용으로 비틀 필요가 없고(`save`·`add`·`new` 그대로), description을 방어용으로 길게 쓸 필요도 없다.
+**이 방어는 검증 가능하다.** `claude plugin eval`이 정확히 이 일을 한다 — "이거 저장해줘"에 `loadout:save`가 안 걸리는지는 모델을 태워야만 잡히고 `tests/`로는 못 잡는다(§5.4.2). **description 방어가 유일한 방어가 된 이상 eval은 선택이 아니라 필수다.**
 
-**구조 제약:** 모델이 하위 스킬을 못 부르므로 **루트가 하위를 호출하는 라우팅이 성립하지 않는다.** 대신 루트와 하위가 **각자 스크립트를 직접 부른다.**
+#### 루트가 하위를 못 부른다는 제약이 사라졌다
+
+이전 판은 `disable-model-invocation` 때문에 **"루트가 하위를 호출하는 라우팅이 성립하지 않는다"**고 적었다(결정 16). 이제 하위도 리스팅에 있으므로 **모델이 부를 수 있다.** 그러나 **여전히 부르지 않는다** — 라우팅은 두 번의 모델 왕복(루트 로드 → 하위 로드)을 추가하는데, 루트가 이미 `bin/loadout <intent>`를 직접 부를 수 있어 얻는 게 없다.
 
 ```
 /loadout:apply backend    → 하위 스킬 로드 → bin/loadout apply backend
 /loadout 백엔드로 바꿔줘   → 루트 스킬 로드 → bin/loadout apply backend
 ```
 
-**루트 스킬에는 `disable-model-invocation`을 걸지 않는다.** 그래야 "지금 워크트리 뭐 켜져 있어?" 같은 자연어에 모델이 응답할 수 있다. 오탐 표면 1개는 정밀한 description으로 막는다(`claude-api` 스킬의 TRIGGER/SKIP 패턴 참조 — `SKIP overrides all triggers`).
+**즉 결론(라우팅 없음)은 같고 근거가 바뀌었다.** 전에는 "구조적으로 불가능해서"였고 지금은 "가능하지만 이득이 없어서"다. §8.5의 취지대로 구분해 적어둔다 — 6개월 뒤 "왜 라우팅 안 했지?"에 대한 답이 달라진다.
+
+**루트 스킬에는 `disable-model-invocation`을 걸지 않는다.** 그래야 "지금 워크트리 뭐 켜져 있어?" 같은 자연어에 모델이 응답할 수 있다. **이제는 하위에도 안 건다** — 걸면 슬래시가 죽기 때문이다.
 
 ---
 
@@ -1176,11 +1317,11 @@ claude plugin enable loadout@skills-dir --scope project
 13. 설치·삭제·마켓플레이스는 **네이티브 UI에 맡기고 사후 편입**(`adopt`)한다.
 14. 감지는 **SessionStart 훅**이 자동으로 한다.
 15. **자기 자신은 절대 끄지 않는다** — 4층 방어.
-16. **하위 스킬 전부에 `disable-model-invocation: true`.** 루트 스킬만 모델 호출 허용. 루트와 하위가 각자 스크립트를 직접 부른다(라우팅 없음).
+16. **~~하위 스킬 전부에 `disable-model-invocation: true`~~ → 폐기(2026-07-17, 3차).** 걸면 슬래시까지 죽어 하위 스킬이 아무도 못 여는 파일이 된다(§3.10 실측). **아무 스킬에도 걸지 않는다.** 오탐 방어는 각 description의 TRIGGER/SKIP이 진다(§5.7). 라우팅 없음은 유지 — 근거가 "불가능해서"에서 **"가능하지만 이득이 없어서"**로 바뀌었다.
 17. `loadouts.json`은 **`CLAUDE_PLUGIN_DATA`가 아니라 고정 경로**(`~/.claude/loadout/`)에 둔다. 사용자 자산이므로.
 18. **명칭은 `loadout` 단일 어휘로 통일**(§17). 2026-07-17 확정.
-19. **저장소 하나 = 마켓플레이스 하나 + 플러그인 하나.** `TerryHong97/loadout` 저장소에 마켓플레이스 `terryhong97`, 플러그인 `loadout` → `loadout@terryhong97`(§5.2). 처음부터 `git init` + GitHub 배포 전제로 만든다.
-20. **개발은 `~/projects/plugins/loadout/plugins/loadout`을 `~/.claude/skills/loadout`으로 심볼릭 링크**(§5.3). 링크 대상은 저장소 루트가 아니라 `plugins/loadout`.
+19. **저장소 하나 = 마켓플레이스 하나 + 플러그인 여럿 (1:N).** ~~플러그인 하나~~는 2026-07-17 3차에 폐기 — 참조 사례를 codex(1:1) 하나만 봤던 탓이고, 네이티브 표준은 1:N이다(§3.11). `TerryHong97/claude-plugins` 저장소에 마켓플레이스 `terryhong97`, 그 안에 `plugins/loadout/`이 첫 번째 → `loadout@terryhong97`(§5.2). 처음부터 `git init` + GitHub 배포 전제로 만든다.
+20. **개발은 `~/projects/claude-plugins/plugins/loadout`을 `~/.claude/skills/loadout`으로 심볼릭 링크**(§5.3). 링크 대상은 저장소 루트가 아니라 `plugins/loadout`. **플러그인이 늘면 링크도 는다**(플러그인당 하나).
 21. **개발 시 워크트리는 선택이다.** 권장은 "워크트리 없이 브랜치만 전환"(즉시 반영, 링크 고정). 여러 기능 동시 진행이 필요하면 링크를 워크트리로 옮긴다(§5.3.1).
 22. **테스트는 loadout 저장소가 아니라 실제 프로젝트의 워크트리에서** 한다(§5.3.3).
 23. **릴리스는 네이티브 `claude plugin tag`를 쓴다**(2026-07-17). 자체 버전 동기화 스크립트를 만들지 않는다 — 3곳 중 2곳을 네이티브가 대조하고, 나머지 하나는 어긋나도 표시만 이상하다(§5.4.1). **배포는 `main` push이며 태그는 검증 고리이지 배포 경로가 아니다**(§3.8).
@@ -1188,6 +1329,9 @@ claude plugin enable loadout@skills-dir --scope project
 25. **`bin/loadout`은 `enable`/`disable`에 항상 `--scope project`를 명시한다**(2026-07-17). 그 두 명령의 기본값은 `install`의 `user`가 아니라 **`auto-detect`**다(§3.9). 자동 판정에 맡기면 어느 파일에 쓸지 통제할 수 없고, 이 설계 전체가 "어느 스코프에 쓰는가"에 달려 있다.
 26. **훅은 `hooks/hooks.json`(선언) + `hooks-handlers/`(핸들러) 구조로 쓴다**(2026-07-17). 스캐폴드 표준이며(§3.9), 런타임이 `hooks/hooks.json`을 스키마 검증한다. 핸들러는 `python3`을 쓴다 — 스캐폴드 기본값 `bun`은 사용자 환경에 없을 수 있고(스캐폴드 주석이 직접 경고), §9.1이 하는 일이 JSON 4개 파싱이라 `python3`이면 충분하다.
 27. **마켓플레이스 엔트리에 `relevance`를 쓰지 않는다**(2026-07-17). 추천 신호(`cli`/`hosts`/`filesRead`/`manifestDeps`/`cwd`)는 특정 스택을 겨냥하는 플러그인용인데, **loadout은 어느 저장소에서든 떠야 한다**(§5.1). 신호가 성립하지 않는다.
+28. **`metadata.version`을 쓰지 않는다**(2026-07-17, 3차). 1:N에서 "마켓플레이스 버전"은 의미가 없고, 참조 사례는 `metadata` 블록 자체가 없다(§3.11). 결과로 version이 2곳으로 줄고 **`tag`·`validate`가 둘 다 대조하므로 사각지대가 0이 된다**(§5.4.1). §16의 리스크 한 항목이 이걸로 사라졌다.
+29. **`README`·`LICENSE`는 플러그인마다 둔다. `CHANGELOG`도 플러그인 단위다. `docs/`는 저장소 루트에 둔다**(2026-07-17, 3차). 앞의 둘은 네이티브 표준이고(40/51, 39/51 — §3.11), `CHANGELOG`는 표준에 없지만(0/51) §1.1의 목표상 필요하며 플러그인 단위여야 1:N에서 의미가 성립한다. `docs/`를 플러그인 안에 넣으면 스캔된다(§5.3).
+30. **오탐 방어는 description의 TRIGGER/SKIP이 전담한다**(2026-07-17, 3차). frontmatter 차단(`disable-model-invocation`)은 슬래시를 죽이므로 못 쓰고, 설정 차단(`skillOverrides`)은 사용자 설정이라 플러그인이 자기에게 못 건다. **남는 수단이 description 하나뿐이다**(§5.7). 따라서 **`claude plugin eval`이 선택이 아니라 필수**가 된다 — 이 방어를 검증할 유일한 도구다(§5.4.2).
 
 ---
 
@@ -1210,24 +1354,48 @@ claude plugin enable loadout@skills-dir --scope project
 
 > **기각된 실험 계획:** 이 절의 이전 판은 probe 스킬 + 대조군으로 미끼 description을 심어 검증하는 절차를 적어뒀다. **불필요했다.** 뼈대가 곧 실험이었다. **"검증할 것"이라고 적어둔 항목이 사실은 "구현하면 알게 되는 것"인 경우가 있다** — 구현 비용이 실험 비용보다 낮으면 실험을 짜지 마라.
 
-#### 남은 절반 — `/name`이 살아있는가 (미확인)
+#### 남은 절반 — ★ 2026-07-17 3차에 닫혔다. 그리고 결론을 뒤집었다
 
-**슬래시 자동완성은 실행 주체에게만 보인다.** 모델은 자기 리스팅만 보고 사용자의 자동완성 UI를 볼 수 없으므로, 이건 **사용자가 확인해야 한다.**
+**`/name`은 살아있지 않다.** 사용자가 편집기에서 확인했다.
 
 ```
-확인: 편집기에서 /loadout:apply 를 쳐서 자동완성에 뜨고 실행되는가
+/loadout:apply  →  Unknown command: /loadout:apply
 ```
 
-**실패 시 대안이 그대로 유효하다.** `skillOverrides: "user-invocable-only"`는 listing만 제어하는 소프트 차단이라 `/name`을 확실히 남기고, 오탐 경로는 똑같이 막힌다. 다만 **frontmatter 쪽이 이미 목적을 달성했으므로**, 슬래시까지 죽는 경우에만 갈아탄다.
+자동완성에도 뜨지 않았다. `/load`만 쳐도 `reload-skills`가 뜨는 것으로 보아 자동완성은 부분 문자열 매칭인데, `loadout:apply`는 `load`를 포함하고도 안 떴다 — **목록에 아예 없다는 뜻이다.**
 
-> **주의 — 무효한 실험 기록:** 2026-07-17에 `skillOverrides`로 이걸 검증하려 했으나, **이름을 이미 아는 상태에서 명시적으로 Skill 호출**하여 스킬이 로드됐다. `user-invocable-only`는 listing 제어(소프트)이므로 이름을 알면 부를 수 있다. **반증이 아니라 잘못 설계된 실험이었다.** 진짜 검증은 "모델이 listing에서 못 보는가"이지 "강제로 못 부르는가"가 아니다. — 위 확인이 정확히 그 진짜 질문에 답했다.
+**이것이 §5.6·§5.7·§17.3·결정 16을 한꺼번에 뒤집었다.** `disable-model-invocation`을 걸면 하위 스킬은 모델도 못 부르고 사용자도 못 부른다. 상세한 메커니즘과 후속 실측(command 컴포넌트 포함)은 **§3.10**에 있다.
+
+**이 절의 위쪽 절반(리스팅에서 빠진다)은 여전히 옳다.** 틀린 것은 "그러므로 슬래시는 남는다"는 **추론**이었다. 실측 절반 + 문서 표현 절반으로 결론을 만들었고, 실측한 절반이 옳았던 것이 나머지 절반의 신뢰도를 올려줬다(§5.6 정정 기록).
+
+> **주의 — 무효한 실험 기록:** 2026-07-17에 `skillOverrides`로 이걸 검증하려 했으나, **이름을 이미 아는 상태에서 명시적으로 Skill 호출**하여 스킬이 로드됐다. `user-invocable-only`는 listing 제어(소프트)이므로 이름을 알면 부를 수 있다. **반증이 아니라 잘못 설계된 실험이었다.** 진짜 검증은 "모델이 listing에서 못 보는가"이지 "강제로 못 부르는가"가 아니다.
+>
+> **대비되는 좋은 실험:** §3.10의 command 오탐 검증은 이 함정을 피했다 — 이름을 대지 않고, description에 매칭될 자연어를 던져 **실제 오탐 경로를 그대로 탔다.** `PROBE-FIRED-ZZYZX`가 돌아온 것이 반증이다. **차이는 "가설이 말하는 경로로 들어갔는가"** 하나다.
 
 ### 14.2 그 외
 
 1. **MCP 플러그인이 세션 재시작으로 실제 연결되는가.** "반영이 안 된다"까지는 확정했으나 "재시작하면 붙는다"는 미확인.
 2. `claude plugin disable --all --scope project`가 project 파일만 건드리는지. **옵션의 존재는 확인됨**(§3.9). 기준선 리셋을 `git checkout`으로 하면 불필요하다.
 3. `skillOverrides`의 키 형식 — `superpowers:executing-plans`(네임스페이스 포함)인지 `executing-plans`(SKILL.md의 `name:` 필드)인지 미확인. 설정 파싱은 통과했으나 반영 여부를 확인하지 못했다. **§14.1이 확인되어 이 대안의 필요성이 줄었다** — 슬래시 호출까지 죽는 경우에만 쓴다.
-4. **훅과 MCP도 세션 재시작 없이 반영되는가.** 스킬은 즉시 반영됨이 확인됐다(§3.9). 그러나 §2.3에서 MCP는 "반영 안 됨"으로 실측됐으므로 **컴포넌트마다 다르다.** `hooks/`를 만들 때 저절로 드러난다 — 그때 §5.3.2를 확정한다.
+4. **훅과 MCP도 세션 재시작 없이 반영되는가.** 스킬은 즉시 반영됨이 확인됐다(§3.9). **command도 즉시 반영됐다**(§3.10 — 심고 지우는 것이 같은 세션에 반영). 그러나 §2.3에서 MCP는 "반영 안 됨"으로 실측됐으므로 **컴포넌트마다 다르다.** `hooks/`를 만들 때 저절로 드러난다 — 그때 §5.3.2를 확정한다.
+
+### 14.3 하위 12개를 스킬로 둘 것인가 command로 둘 것인가 (★ 미결 — 사용자 결정 대기)
+
+§3.10에서 `commands/*.md`가 드러났다. **둘 다 슬래시를 주고 둘 다 오탐 표면을 만든다**(같은 법칙). 차이는 **호출 경로**다.
+
+| | 하위 스킬 | command |
+|---|---|---|
+| `/loadout:apply backend` | Skill 도구 호출 → SKILL.md 로드 → 모델이 읽고 행동 | **본문이 인라인 확장** → 모델이 그대로 실행 |
+| on-invoke | ~350 | ~60 |
+| 인자 | 모델이 자연어에서 파싱 | **`$1`·`$ARGUMENTS` 네이티브** |
+| 인라인 셸 | — | **`!` 지원** (바이너리 문자열 확인) |
+| always-on | description 길이에 비례 (양쪽 동일) | 동일 |
+
+**command 쪽이 §5.5의 3층 모델에 더 맞아 보인다.** 하위 명령은 "사용자가 이미 의도를 안다"는 경로라 모델의 판정이 필요 없고, `bin/loadout apply $1`로 직행하면 된다. 판정이 필요한 자연어는 어차피 루트 스킬이 받는다.
+
+**그러나 확인 안 된 것이 있다.** ① `$1`이 실제로 넘어가는지 ② `!` 인라인 실행의 출력이 모델에게 어떻게 보이는지 ③ command도 `eval`로 검증되는지 ④ command의 description에 1536자를 넣을 수 있는지(방어 예산). **§8.6대로 `commands/`의 표준을 먼저 훑고 결정한다.**
+
+**현재 상태:** `skills/apply/SKILL.md` 하나만 스킬로 존재한다. 나머지 11개를 만들기 **전에** 결정해야 두 번 만들지 않는다.
 
 ---
 
@@ -1246,15 +1414,21 @@ claude plugin enable loadout@skills-dir --scope project
 | **`.gitignore`에 로드아웃 파일 추가** | 커밋되는 파일이라 팀에 PR을 올려야 함. `.git/info/exclude`가 맞다 |
 | **전역 gitignore (`core.excludesFile`)** | 가능하지만, 나중에 어떤 팀 저장소에서 그 파일을 일부러 공유하려 할 때 예상 못한 곳에서 걸림 |
 | **`CLAUDE_PLUGIN_DATA`에 `loadouts.json` 저장** | 네이티브 관례지만 마켓플레이스가 바뀌면 데이터가 고아가 됨. 사용자 환경에 이미 3건(`superpowers-inline` vs `superpowers-claude-plugins-official` 등). 사용자 자산에는 부적합 (§5.1) |
-| **스킬 이름을 오탐 회피용으로 비틀기** (`save`→`freeze-loadout` 등) | `disable-model-invocation`이 listing에서 아예 빼므로 불필요. 이름은 짧고 자연스러운 게 낫다 (§5.7) |
-| **하위 스킬을 8개로 줄이기** | 오탐 방어가 목적이었는데 `disable-model-invocation`이 해결. 12개 전부 하위 스킬로 둔다 |
-| **description에 TRIGGER/SKIP 방어 문단** (하위 스킬용) | 같은 이유로 불필요. **단 루트 스킬에는 여전히 필요**(모델 호출을 허용하므로) |
+| **스킬 이름을 오탐 회피용으로 비틀기** (`save`→`freeze-loadout` 등) | **근거가 2026-07-17 3차에 바뀌었으나 결론은 유지.** 이전 근거("`disable-model-invocation`이 listing에서 빼므로 불필요")는 죽었다 — 이제 하위도 listing에 실린다. 그래도 비틀지 않는 이유는 **매칭 대상이 이름이 아니라 description**이기 때문이다(§3.5 실측: *"this string is what Claude matches the user's request against"*). `save`라는 이름 때문에 오탐이 나는 게 아니라 description이 넓어서 난다. 게다가 **자동완성은 이름 기반**이라 짧고 자연스러운 이름이 오히려 유리하다 (§17.3) |
+| **하위 스킬을 8개로 줄이기** | **근거가 바뀌었고 재검토 대상이다.** 이전 근거(`disable-model-invocation`이 해결)는 죽었다. 이제 12개 각각이 실제 오탐 표면이자 ~190 토큰이므로 **개수를 줄이는 것이 방어이자 절감이다.** 그래도 12개를 유지하는 이유는 발견 가능성(§5.6)이지만, **이건 공짜가 아니라 지불한 값이다.** eval에서 특정 스킬이 반복 오탐하면 그 스킬부터 접는다 |
+| ~~**description에 TRIGGER/SKIP 방어 문단**(하위 스킬용)이 불필요~~ | **★ 폐기 취소(2026-07-17, 3차) — 이제 필수다.** 폐기 근거였던 `disable-model-invocation`이 슬래시까지 죽여 못 쓰게 됐고(§3.10), `skillOverrides`는 사용자 설정이라 플러그인이 자기에게 못 건다. **description이 유일하게 남은 방어 수단이다**(결정 30). 루트·하위 13개 전부에 필요하다 |
 | **개발 중 `git init` 미루기** (개정판 §8.1) | 워크트리가 자동이 아니라 선택이므로 근거가 사라짐(§2.4). **처음부터 git repo + GitHub 배포 전제로 만든다** |
 | **"개발 세션에서 워크트리 체크박스를 켜지 마라"** | 과장이었다. 반영 안 되는 것은 **미커밋 상태**뿐이고 병합하면 반영된다. 워크트리는 선택 가능하며 세 가지 방식이 모두 유효(§5.3.1) |
 | **`loadout` / `terryhong97-loadout`을 마켓플레이스 이름으로** | `loadout@loadout`은 중복이 눈에 띄고, `terryhong97-loadout`은 도구가 늘면 마켓플레이스도 늘어난다. **`terryhong97`**(사람 이름)로 두면 `something@terryhong97`를 계속 얹을 수 있다 |
 | **자체 버전 동기화 스크립트**(codex의 `bump-version.mjs` 본뜨기) | 2026-07-17 실측 후 폐기. codex가 그 스크립트를 쓰는 이유는 **npm 패키지를 겸해서 맞출 자리가 5곳**이기 때문이다. loadout은 3곳이고 **네이티브 `claude plugin tag`가 그중 2곳을 대조**하며, 남는 `metadata.version`은 **설치·실행 어디에도 안 쓰여 어긋나도 피해가 표시뿐**이다. 실제 사고가 한 번 나면 그때 만든다(§5.4.1) |
 | **`v0.2.0` 태그 형식**(codex 본뜨기) | codex의 `v1.0.4`는 **npm 관례**를 따른 것이다. 네이티브 `claude plugin tag`는 **`{name}--v{version}`**을 쓰며(저장소 하나에 플러그인이 여럿일 수 있으므로), 이 형식을 쓰면 **버전 일치 검증이 공짜로 딸려온다**(§3.8) |
 | **CI를 처음부터 붙이기** | 검증할 대상이 아직 없다. 첫 릴리스 전까지는 `validate`·`tag --dry-run`을 손으로 부르면 된다(각각 한 줄). **CI의 값어치는 "남이 PR을 보낼 때"와 "내가 잊었을 때" 나오는데 둘 다 아직 없다** |
+| **저장소 하나 = 플러그인 하나** (`TerryHong97/loadout`) | 2026-07-17 3차 폐기. **참조 사례를 codex(1:1) 하나만 봤다.** 네이티브 표준은 1:N이고(`claude-plugins-official` = 플러그인 255개), 태그 형식 `{name}--v{version}`의 이름 접두사가 그 증거다(§3.11). 게다가 §17의 확장성 논거가 1:N을 전제해 **문서가 자기 모순이었다** |
+| **`~/projects/plugins/` 분류 폴더** | 1:N이면 마켓플레이스가 하나이므로 저장소도 하나다. **분류할 대상이 없다.** 저장소가 `~/projects/claude-plugins/`로 바로 온다 |
+| **저장소 이름 `terry-plugins`** | `TerryHong97/`가 이미 앞에 붙어 소유자가 네임스페이스 노릇을 한다 → `TerryHong97/terry-plugins`는 이름이 두 번 나온다. 실제 사례가 전부 그렇게 안 한다: `anthropics/claude-plugins-official`, `42Crunch-AI/claude-plugins`, `adobe/skills`. **`claude-plugins`로 확정** |
+| **`metadata.version`** | 1:N에서 "마켓플레이스 버전"이 무의미하다. 참조 사례는 `metadata` 블록 자체가 없다(§3.11). 안 쓰니 §5.4.1의 사각지대가 0이 됐다 (결정 28) |
+| **`disable-model-invocation`으로 오탐 차단** | **걸면 슬래시까지 죽는다**(§3.10 실측 — `Unknown command`). 하위 스킬이 모델도 사용자도 못 여는 파일이 된다. 자동완성과 오탐 방어를 **동시에 가질 수 없다** — 리스팅에 실리는 것 하나가 둘 다를 만든다 |
+| **`skillOverrides: "user-invocable-only"`를 배포판 방어로** | **사용자 `settings.json`의 설정이라 플러그인이 자기에게 걸 수 없다.** 배포판에는 못 쓴다. 다만 저작자 개인 환경에는 쓸 수 있고, 이론상 오탐 0 + 자동완성 유지를 동시에 준다 — **소프트 차단(listing 제외)이라 이름을 알면 여전히 부를 수 있기 때문이다.** 실측할 값어치가 있다(§14.2 3번) |
 
 ---
 
@@ -1265,7 +1439,9 @@ claude plugin enable loadout@skills-dir --scope project
 - **`$schema` URL이 404다**(§3.9): `plugin.json`에 스캐폴드 표준대로 넣어뒀지만 실제로는 아무 값이 없다. 에디터 자동완성이 안 되고, 나중에 호스팅되면 저절로 작동한다. 무해하되 **그 URL을 근거로 스키마를 확인하려 들지 마라** — 바이너리의 Zod 정의가 유일한 진실이다.
 - **A1(조용한 증발)**: 팀이 `settings.json`을 처음 도입하는 그 한 번은 훅이 사후에 잡을 뿐, 사전 방지는 불가능하다. 데이터 손실은 없다(`apply` 한 번으로 복구).
 - **개발판·배포판 공존**: `loadout@skills-dir`(심볼릭 링크)와 `loadout@terryhong97`(설치본)가 동시에 있을 때 스킬이 충돌하는지 미확인. 첫 릴리스 때 확인하고, 그때까지는 검증 시 링크를 걷어낸다(§5.4).
-- **버전 세 곳 중 한 곳이 사각지대**(2026-07-17 하향 조정): `marketplace.json`에 두 개(`metadata.version`, `plugins[N].version`), `plugin.json`에 하나. **네이티브 `claude plugin tag`가 뒤의 둘을 대조해주지만 `metadata.version`은 안 본다**(실측 §3.8). 다만 그 값은 설치·실행 어디에도 쓰이지 않아 어긋나도 표시만 이상하다. **개정2판이 "릴리스 스크립트가 없으면 반드시 어긋난다"고 본 것은 과대평가였다** — 명령의 존재를 몰랐던 탓이다. 실제로 사고가 나면 그때 스크립트를 만든다(§5.4.1).
+- **~~버전 세 곳 중 한 곳이 사각지대~~ — 2026-07-17 3차에 소멸**: `metadata.version`을 안 쓰기로 하여(결정 28) version이 2곳으로 줄었고, `tag`와 `validate`가 **둘 다** 대조한다(§3.9). 사각지대가 0이다. **이 리스크는 세 판에 걸쳐 논의됐는데, 해소한 것은 방어책이 아니라 구조 수정이었다** — 1:1 전제를 버리니 그 필드를 쓸 이유가 사라졌다. 기록으로 남긴다: **"이 문제를 어떻게 막지"를 두 판 동안 물었고, 정답은 "왜 이 문제가 있지"였다.**
+- **★ 오탐 방어가 description 하나에 걸려 있다**(2026-07-17 3차 신설): frontmatter 차단은 슬래시를 죽이고(§3.10), 설정 차단은 플러그인이 자기에게 못 건다. **남은 방어가 description 뿐인데, 그것은 확률적이다** — 모델 매칭이라 100%가 없다. 그리고 오탐의 대가가 크다(BLOCKING REQUIREMENT — 매칭되면 다른 응답보다 **먼저** 강제 호출). 스킬 13개 × 사용자 표현 다양성이 표면이다. **`claude plugin eval`이 유일한 계측 수단이라 CI 이전에라도 손으로 돌려야 한다**(§5.4.2). 실패가 잦은 스킬은 접는 것이 답이다(§15).
+- **always-on 2.5k 토큰**(2026-07-17 3차 신설): 스킬 13개가 매 세션 description을 싣는다(§5.6). 발견 가능성의 대가로 받아들였지만, **이건 loadout을 켠 모든 워크트리가 항상 낸다.** 플러그인 하나가 컨텍스트를 아끼자고 만든 도구인데 자기가 2.5k를 쓰는 것은 **목적과 마찰**한다. 하위를 command로 바꾸면 on-invoke는 줄지만 always-on은 description 길이 함수라 안 준다(§14.3) — **줄이는 유일한 길은 스킬 수를 줄이거나 description을 짧게 쓰는 것이고, 후자는 곧 방어를 줄이는 것이다.**
 - **`main` push = 즉시 배포**: 릴리스라는 별도 관문이 없다(§3.8). 태그도 version도 배포를 막지 못하므로, **미완성 코드를 `main`에 올리면 그 순간 사용자에게 나간다.** 브랜치 규율이 유일한 방어다. 저장소가 개인 소유라 셀프 머지가 자유롭다는 점에서 실제 리스크다.
 - **버전 의존성**: 모든 실측은 2.1.211 기준이다. Claude Code가 스코프 해석을 바꾸면 §2.1이 다시 뒤집힐 수 있다. `doctor`가 핵심 가정을 런타임에 검증하는 것을 고려할 만하다.
 
@@ -1276,11 +1452,11 @@ claude plugin enable loadout@skills-dir --scope project
 **단일 어휘 `loadout`으로 통일한다.**
 
 ```
-GitHub 저장소  TerryHong97/loadout             ~/projects/plugins/loadout/
+GitHub 저장소  TerryHong97/claude-plugins             ~/projects/claude-plugins/
 마켓플레이스   terryhong97                     .claude-plugin/marketplace.json 의 "name"
 플러그인       loadout                    plugins/loadout/.claude-plugin/plugin.json 의 "name"
                → 최종 ID: loadout@terryhong97
-런타임 링크    ~/.claude/skills/loadout → ~/projects/plugins/loadout/plugins/loadout
+런타임 링크    ~/.claude/skills/loadout → ~/projects/claude-plugins/plugins/loadout
 정의 파일      loadouts.json              ~/.claude/loadout/loadouts.json
 스킬           loadout:apply, loadout:sync, loadout:status, loadout:doctor,
                loadout:add, loadout:drop, loadout:save,
@@ -1290,17 +1466,21 @@ GitHub 저장소  TerryHong97/loadout             ~/projects/plugins/loadout/
 메타데이터     _loadout                   (워크트리 settings.json 안)
 ```
 
-**마켓플레이스 이름이 `terryhong97`(제품명이 아니라 사람)인 이유:** 나중에 다른 도구를 같은 마켓플레이스에 얹을 수 있다(`something@terryhong97`). `openai-codex`는 코덱스 전용이라 제품명을 넣었지만, 개인 도구 모음은 사람 이름이 확장성이 좋다. GitHub 저장소 이름과 무관하므로(§5.2), 나중에 저장소를 `TerryHong97/claude-plugins`로 옮기거나 새로 만들어도 마켓플레이스 이름은 그대로 유지된다.
+**마켓플레이스 이름이 `terryhong97`(제품명이 아니라 사람)인 이유:** 다른 도구를 같은 마켓플레이스에 얹는다(`something@terryhong97`). `openai-codex`는 코덱스 전용이라 제품명을 넣었지만, 개인 도구 모음은 사람 이름이 확장성이 좋다. GitHub 저장소 이름과 무관하므로(§5.2), 저장소를 나중에 옮기거나 이름을 바꿔도 마켓플레이스 이름은 유지된다.
+
+**★ 이 논거가 1:N을 전제한다.** 이전 판의 §5.2는 1:1이라 **그 확장이 불가능했다** — 도구가 늘면 마켓플레이스도 늘어야 했다. 두 절이 반대 방향을 보고 있었고, 2026-07-17 3차에 §5.2를 1:N으로 고쳐 모순이 해소됐다.
+
+**저장소 이름이 `claude-plugins`인 이유:** `TerryHong97/`가 앞에 붙어 **소유자가 이미 네임스페이스**다. 이름은 "무엇인지"만 말하면 된다. `terry-plugins`로 하면 `TerryHong97/terry-plugins` — Terry가 두 번 나온다. 실제 사례가 전부 그렇게 안 한다: `anthropics/claude-plugins-official`, `42Crunch-AI/claude-plugins`, `adobe/skills`. **저장소 이름은 계약이 아니라 나중에 바꿔도 안전하다**(마켓플레이스 이름만 계약이다 — 등록 키이므로).
 
 **그리고 그 사람 이름은 GitHub 핸들과 일치해야 한다.** 아래 정정 기록이 그 이유다.
 
-> **정정 기록(2026-07-17) — 계정 존재를 확인하지 않았다:** 이 절의 이전 판은 저장소를 `terryh/loadout`, 마켓플레이스를 `terryh`로 **확정**했다. **`github.com/terryh`는 실존하는 남의 계정이었다** — 대만의 Terry Huang, 팔로워 35명, 저장소 55개의 활성 계정. 저작자의 실제 핸들은 `TerryHong97`이다.
+> **정정 기록(2026-07-17) — 계정 존재를 확인하지 않았다:** 이 절의 이전 판은 저장소와 마켓플레이스 이름을 저작자의 자칭에서 그대로 따와 **확정**했다. **그 핸들은 이미 다른 사람이 쓰고 있는 활성 계정이었다** — 이 프로젝트와 아무 관계 없는 제3자다(그래서 여기 적지 않는다). 저작자의 실제 핸들은 `TerryHong97`이다.
 >
-> 그대로 갔다면 **README의 설치 명령이 없는 저장소를 가리키고**(`marketplace add terryh/loadout` → 실패), **`owner.url`이 남의 프로필을 가리켰을 것**이다. 뼈대를 만들며 git 커밋 identity를 정하다가 기존 저장소들의 설정을 들여다본 덕에 드러났다 — **찾으려던 것은 이메일이었지 이것이 아니었다.**
+> 그대로 갔다면 **README의 설치 명령이 없는 저장소를 가리키고**(`marketplace add <자칭>/loadout` → 실패), **`owner.url`이 남의 프로필을 가리켰을 것**이다. 뼈대를 만들며 git 커밋 identity를 정하다가 기존 저장소들의 설정을 들여다본 덕에 드러났다 — **찾으려던 것은 이메일이었지 이것이 아니었다.**
 >
-> **왜 놓쳤나:** `terryh`는 저작자의 자칭이고 git `user.name`이며 대화 내내 그렇게 불렸다. **자칭과 GitHub 핸들이 같으리라고 가정했고, 그 가정은 30초짜리 확인으로 검증할 수 있었는데 하지 않았다.** §8.1이 경고한 패턴이 메커니즘이 아니라 **네이밍**에서 반복된 것이다 — 이 문서는 스코프 해석과 git 인덱스 비트는 집요하게 실측했으면서, 저장소 주소가 실재하는지는 한 번도 묻지 않았다.
+> **왜 놓쳤나:** 그 자칭은 git `user.name`이었고 대화 내내 그렇게 불렸다. **자칭과 GitHub 핸들이 같으리라고 가정했고, 그 가정은 30초짜리 확인으로 검증할 수 있었는데 하지 않았다.** §8.1이 경고한 패턴이 메커니즘이 아니라 **네이밍**에서 반복된 것이다 — 이 문서는 스코프 해석과 git 인덱스 비트는 집요하게 실측했으면서, 저장소 주소가 실재하는지는 한 번도 묻지 않았다.
 >
-> **이름을 `terryhong97`로 바꾼 근거는 기술적 충돌이 아니다.** 마켓플레이스 이름과 GitHub 핸들은 별개 네임스페이스라 `terryh`를 써도 아무것도 깨지지 않는다(codex가 증명한다 — 저장소 `openai/codex-plugin-cc`, 마켓플레이스 `openai-codex`). 바꾼 이유는 **귀속의 정확성**이다: `loadout@terryh`를 보고 출처를 찾아간 사람은 엉뚱한 사람을 만난다. 이 프로젝트의 목표가 "오픈소스 제품처럼"(§1.1)인 이상, 이름이 저자를 가리키지 않으면 목표 자체가 훼손된다.
+> **이름을 `terryhong97`로 바꾼 근거는 기술적 충돌이 아니다.** 마켓플레이스 이름과 GitHub 핸들은 별개 네임스페이스라 남의 핸들과 같은 이름을 써도 아무것도 깨지지 않는다(codex가 증명한다 — 저장소 `openai/codex-plugin-cc`, 마켓플레이스 `openai-codex`). 바꾼 이유는 **귀속의 정확성**이다: 마켓플레이스 이름을 보고 출처를 찾아간 사람이 엉뚱한 사람을 만난다. 이 프로젝트의 목표가 "오픈소스 제품처럼"(§1.1)인 이상, 이름이 저자를 가리키지 않으면 목표 자체가 훼손된다.
 
 ### 17.1 왜 `loadout`인가
 
@@ -1317,11 +1497,25 @@ GitHub 저장소  TerryHong97/loadout             ~/projects/plugins/loadout/
 
 `loadouts.json`이 개정판까지 `presets.json`으로 남아 있던 것은 이 압력 때문이었다 — 항목을 부를 다른 단어가 필요했던 것이다. 개정2판은 그 압력을 받아들이지 않고 개념을 하나로 유지한다.
 
-### 17.3 왜 스킬 이름을 비틀지 않았나
+### 17.3 왜 스킬 이름을 비틀지 않았나 — 근거가 바뀌었고 결론은 살았다
 
-`save`·`add`·`new`·`delete`는 전부 일반 동사라 오탐 위험이 크다. 그러나 **`disable-model-invocation: true`가 하위 스킬을 listing에서 아예 빼므로 오탐 경로가 성립하지 않는다**(§5.7). 이름을 방어 수단으로 쓸 이유가 없어졌고, 짧고 자연스러운 이름이 자동완성과 기억에 유리하다.
+`save`·`add`·`new`·`delete`는 전부 일반 동사라 오탐 위험이 크다.
 
-**단 이 결정은 §14.1의 검증에 의존한다.** 만약 `disable-model-invocation`이 슬래시까지 막고 `skillOverrides` 대안도 실패하면, 오탐 방어를 description(TRIGGER/SKIP 패턴)으로 옮겨야 하며 그때 이름도 재검토 대상이 된다.
+> **이 절의 이전 판이 적은 근거:** "`disable-model-invocation: true`가 하위 스킬을 listing에서 아예 빼므로 오탐 경로가 성립하지 않는다." 그리고 스스로 조건을 달았다 — **"단 이 결정은 §14.1의 검증에 의존한다. 만약 `disable-model-invocation`이 슬래시까지 막고 `skillOverrides` 대안도 실패하면, 오탐 방어를 description으로 옮겨야 하며 그때 이름도 재검토 대상이 된다."**
+>
+> **그 시나리오가 정확히 실현됐다**(§3.10). 문서가 자기 붕괴 조건을 옳게 예측한 드문 경우다.
+
+**그런데 이름은 재검토 대상이 아니다.** 예고한 조건문의 앞부분("방어를 description으로 옮긴다")만 발동하고 뒷부분("이름도 재검토")은 발동하지 않는다. §3.5의 실측이 이유다.
+
+```
+"this string is what Claude matches the user's request against"     ← 매칭 대상은 description
+```
+
+**`save`라는 이름 때문에 오탐이 나는 게 아니라 description이 넓어서 난다.** 이름을 `freeze-loadout`으로 비틀어도 description이 "저장한다"고 말하면 똑같이 걸린다. 방어는 description에서 해야 하고, 거기서 이미 하고 있다(§5.7).
+
+**그리고 자동완성은 이름 기반이다.** `/loadout:` 뒤에 나열되는 것이 이름이므로 **짧고 자연스러운 이름이 오히려 유리하다.** 하위 스킬을 살린 이유가 발견 가능성인데(§5.6), 이름을 비틀면 그 이유를 스스로 깎는다.
+
+**즉 예고된 조건문이 절반만 맞았다.** "description으로 옮긴다"는 옳았고 "그러면 이름도 재검토"는 틀렸다 — **두 가지가 연동된다고 본 것이 오해였고, 실은 독립이었다.**
 
 ---
 

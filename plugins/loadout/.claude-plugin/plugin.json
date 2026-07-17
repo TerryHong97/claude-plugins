@@ -7,8 +7,8 @@
     "name": "TerryHong97",
     "url": "https://github.com/TerryHong97"
   },
-  "homepage": "https://github.com/TerryHong97/loadout",
-  "repository": "https://github.com/TerryHong97/loadout",
+  "homepage": "https://github.com/TerryHong97/claude-plugins/tree/main/plugins/loadout",
+  "repository": "https://github.com/TerryHong97/claude-plugins",
   "license": "MIT",
   "keywords": [
     "worktree",

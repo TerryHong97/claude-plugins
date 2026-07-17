@@ -16,7 +16,7 @@ A loadout is a named set of plugins for one kind of work. Applying one enables e
 those plugins **in the current git worktree only** — other worktrees of the same
 repository are untouched.
 
-> **Status: skeleton.** `bin/loadout` is not implemented yet. See `docs/DESIGN.md`.
+> **Status: skeleton.** `bin/loadout` is not implemented yet. See `docs/loadout/DESIGN.md`.
 
 ## How this skill works
 

@@ -5,8 +5,7 @@
     "url": "https://github.com/TerryHong97"
   },
   "metadata": {
-    "description": "TerryHong97's Claude Code plugins.",
-    "version": "0.1.0"
+    "description": "TerryHong97's Claude Code plugins."
   },
   "plugins": [
     {
