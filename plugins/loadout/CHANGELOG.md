@@ -9,11 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Plugin skeleton: manifest, root skill, `loadout:apply` skill, MIT license.
+- Plugin skeleton: manifest, root skill, MIT license.
+- `install`/`uninstall` actions. Unlike a vanilla `claude plugin install`, these disable the
+  plugin at user scope afterwards — which is what makes it eligible for a preset rather than
+  something forced on every worktree. `install` takes a GitHub link.
 - `docs/loadout/DESIGN.md` — the full design, its measurements, and its dead ends.
 
 ### Changed
 
+- Vocabulary: a **preset** is a saved named set of plugins; a **loadout** is what a worktree
+  actually has on (its preset plus anything attached). Earlier revisions called both a
+  "loadout" — but the design's own metadata is `{preset, extra}`, so they were never one
+  concept. `loadouts.json` is now `presets.json`.
+- Actions: `apply` → `preset` (it sets the `_loadout.preset` field, and the name now says
+  so). `add`/`drop` → `attach`/`detach`, which `add` was not — it read as `install`, and the
+  three layers needed separating: install (onto the machine), attach (this worktree only),
+  preset (the whole set).
 - Moved into a multi-plugin marketplace. The repository is now
   `TerryHong97/claude-plugins`, holding marketplace `terryhong97` with one directory
   per plugin; `plugins/loadout/` is the first. The marketplace name is unchanged, so
@@ -25,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The `skills/` directory. Sub-skills are gone: the root skill routes natural language
+  straight to the engine, deterministic paths get a `commands/` entry that runs the engine
+  inline, and per-intent detail lives in `references/` that the root reads only when it
+  needs it. A sub-skill would have added a model round-trip and an always-on description
+  for nothing.
 - `disable-model-invocation` on the `apply` skill. It removes a skill from the model's
   listing, and the slash parser reads that same listing — so it also removed
   `/loadout:apply`, which returned `Unknown command`. A skill cannot be hidden from the

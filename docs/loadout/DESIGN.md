@@ -10,7 +10,9 @@
 > - 개정2판 보정(2026-07-17, 같은 날 후속): **릴리스 경로를 실측**하여 §5.4를 정정했다. 개정2판이 미검증 추정으로 적은 것 둘이 틀렸다(버전 위치 개수, 태그 방식). §3.8이 실측이고 §5.4에 정정 기록이 있다. **핵심 메커니즘(§4)에는 영향이 없다 — 배포 절차만의 문제다.**
 > - **개정2판 3차 보정(2026-07-17, 뼈대 이후): 인터페이스 층과 저장소 구조가 뒤집혔다.** 반증 둘이 더 나왔다(통산 일곱·여덟). ⑦ **`disable-model-invocation`은 슬래시까지 죽인다** — 자동완성과 오탐 방어를 동시에 가질 수 없다(§3.10). ⑧ **네이티브 표준은 1:N 마켓플레이스다** — 참조 사례를 codex 하나만 본 탓에 §5.2와 §17이 서로 모순이었다(§3.11). §5.6·§5.7·§14.1·§17.3과 결정 16·19·20이 개정됐다. **핵심 메커니즘(§4)에는 이번에도 영향이 없다.**
 >
-> **명칭:** 2026-07-17 확정. 플러그인·스킬 네임스페이스·항목·정의 파일을 모두 `loadout` 계열로 통일한다(§17).
+> - **개정2판 4차 보정(2026-07-17, 액션 세트 확정): 어휘와 액션 세트가 바뀌었다.** ⑨ **`install` = enable이 실측됐고**(§3.13), 그것이 §7.4가 `install`을 폐기하며 딛고 선 전제였다 — 전제는 옳았고 **결론이 비약이었다.** `install`/`uninstall`이 돌아오고 `adopt`이 폐기됐다(결정 13 반전). ⑩ **`loadout`과 `preset`은 두 개념이었다** — `_loadout.preset`이 증거인데 §17.2가 하나로 합쳤다. 갈랐다. 액션은 **13개**이고 `apply`는 **`preset`**으로, `add`/`drop`은 **`attach`/`detach`**로 개명됐다. **핵심 메커니즘(§4)에는 네 번째로 영향이 없다.**
+>
+> **명칭:** 2026-07-17 확정, 4차에 개정. 도구·플러그인·스킬 네임스페이스는 `loadout`, **저장된 항목과 정의 파일은 `preset`/`presets.json`**이다(§17.2 — 둘은 다른 개념이다).
 >
 > **★ 이 문서를 읽는 법:** 여덟 번 뒤집혔고 그 기록을 지우지 않았다. **"정정 기록"이라 표시된 인용 블록은 전부 "한때 확신했다가 실측에 깨진 것"이다.** 결론만 필요하면 건너뛰어도 되지만, **새 결정을 내리기 전에는 읽어라** — 같은 함정이 반복해서 나온다(§8).
 
@@ -18,7 +20,7 @@
 
 ## 0. 요약
 
-1. **로드아웃 = 업무별 플러그인 묶음.** 워크트리마다 다른 묶음을 켠다. 저장소는 하나로 유지한다.
+1. **프리셋 = 업무별 플러그인 묶음. 로드아웃 = 이 워크트리에 실제로 걸린 것(= 프리셋 + extra).** 워크트리마다 다른 프리셋을 건다. 저장소는 하나로 유지한다. **둘은 다른 개념이다**(§17.2 — 4차에 갈랐다).
 2. **메커니즘:** 워크트리의 `.claude/settings.json`에 `enabledPlugins`를 `--scope project`로 쓰고, git에서 숨긴다(tracked면 `skip-worktree`, untracked면 `.git/info/exclude`). 팀이 커밋한 원본이 깨끗한 기준선 역할을 한다.
 3. **개정판과 달라진 점:** 개정판은 `settings.local.json`(local 스코프)을 쓰려 했으나, **local은 워크트리별이 아니라 저장소별**이라 격리가 0이었다. 실측으로 반증하고 `project` 스코프로 교체했다. 반증된 전제가 총 넷이다(§2).
 4. **배포:** GitHub 저장소 `TerryHong97/claude-plugins`가 마켓플레이스 `terryhong97` 하나를 담고, 그 안에 플러그인이 **여럿** 들어간다(`plugins/loadout/`이 첫 번째) → `loadout@terryhong97`. 개발은 `~/projects/claude-plugins/plugins/loadout` → `~/.claude/skills/loadout` 심볼릭 링크로 한다(§5.2~5.4).
@@ -55,9 +57,20 @@ bugfix    → 워크트리 12, 13, 14
 새 세션 (워크트리 체크박스 ON) → 워크트리 생성 → /loadout backend → 작업
 ```
 
-### 1.2 로드아웃의 정의
+### 1.2 프리셋과 로드아웃 — 두 개념이다
 
-**공개 GitHub에 있는 남이 만든 플러그인 여러 개를 주제별로 골라 이름 붙여 묶은 그룹.** 직접 만든 플러그인 하나가 아니다.
+**프리셋:** 공개 GitHub에 있는 남이 만든 플러그인 여러 개를 주제별로 골라 **이름 붙여 묶은 그룹.** 직접 만든 플러그인 하나가 아니다. `presets.json`에 저장된다.
+
+**로드아웃:** 그 워크트리에 **실제로 걸려 있는 구성.** 프리셋 하나에 낱개로 붙인 것(`extra`)이 더해진 결과다.
+
+```
+프리셋 backend  =  3, 6, 7                      ← 저장된 정의. 워크트리와 무관
+   + extra      =  vercel                       ← 이 워크트리에만 attach 한 것
+────────────────────────────────────────
+이 워크트리의 로드아웃 = 3, 6, 7, vercel          ← 실제로 켜진 것
+```
+
+**설계의 자료구조가 이 구분을 그대로 담는다:** `_loadout: {preset: "backend", extra: ["vercel@…"]}`. 개정2판 3차까지는 둘을 "로드아웃" 하나로 불렀고, 그 결과가 **자기 안에 자기가 아닌 것을 담은 `_loadout.preset` 필드**였다(§17.2 정정 기록).
 
 ### 1.3 왜 필요한가
 
@@ -179,7 +192,7 @@ $ claude --help
 | 없는 플러그인 `enable` | **검증 없이 통과** (`✔ Successfully enabled plugin: 존재하지않는플러그인`) |
 | `enable`의 파일 편집 방식 | **비파괴 병합** (팀의 `env`/`permissions`, 커스텀 `_loadout` 키 전부 보존) |
 | 미지의 키(`_loadout`) | **Claude Code가 무시** — 에러 없음 |
-| 로드아웃 전환 시 `enable`만 반복 | **누적됨** (backend 3,6,7 → marketing 1,4,5 하면 1,3,4,5,6,7) |
+| 프리셋 전환 시 `enable`만 반복 | **누적됨** (backend 3,6,7 → marketing 1,4,5 하면 1,3,4,5,6,7) |
 | 팀 원본 조회 | `git show HEAD:.claude/settings.json` — 파일을 덮어써도 항상 가능 |
 
 ### 3.4 비용·환경
@@ -357,11 +370,11 @@ relevance: { topic, signals: { cli(≤10), hosts(≤20, 소문자 호스트명),
 
 | 확인 | 결과 |
 |---|---|
-| `skills/` 하위 디렉터리 | **자동 스캔된다.** plugin.json에서 `skills` 필드를 통째로 지워도 `apply`가 잡혔다 |
+| `skills/` 하위 디렉터리 | **자동 스캔된다.** plugin.json에서 `skills` 필드를 통째로 지워도 `preset`가 잡혔다 |
 | `skills: ["./"]` | 루트 `SKILL.md` 등록용. `claude plugin init`이 넣는 표준 |
 | **루트 `SKILL.md` 로드** | **된다** — 스킬 리스팅에 description이 그대로 출현 |
 | **`details`의 인벤토리·토큰 투사** | **★ 루트 `SKILL.md`를 누락한다.** 하위 스킬만 세고, 루트는 always-on 계산에 안 들어간다 |
-| `details`가 캐시인가 | **아니다. 실시간이다** (`apply`를 치우면 즉시 `Skills (0)` / `~0 tok`) |
+| `details`가 캐시인가 | **아니다. 실시간이다** (`preset`를 치우면 즉시 `Skills (0)` / `~0 tok`) |
 | **skills-dir 링크 플러그인 인식** | **세션 재시작 없이 즉시** `claude plugin list`와 **스킬 리스팅 양쪽에 출현**. `enabled=true`(§3.6 재확인) |
 
 **`details`로 토큰 예산을 재면 루트 스킬만큼 과소평가된다**(§5.6). 도구가 틀린 게 아니라 무엇을 세는지 알고 써야 한다.
@@ -404,15 +417,15 @@ hooks-handlers/on-session-start.ts   ← 핸들러 (별도 디렉터리)
 
 | # | 방법 | 결과 |
 |---|---|---|
-| 1 | 사용자가 편집기에서 `/loadout:apply` 입력 (`disable-model-invocation: true` 상태) | **`Unknown command: /loadout:apply`** — 자동완성에도 안 뜨고 실행도 안 됨 |
-| 2 | `disable-model-invocation` 제거 후 `claude -p "/loadout:apply"` | **작동함.** 스킬이 로드되고 왜 못 돌리는지 보고 |
+| 1 | 사용자가 편집기에서 `/loadout:preset` 입력 (`disable-model-invocation: true` 상태) | **`Unknown command: /loadout:preset`** — 자동완성에도 안 뜨고 실행도 안 됨 |
+| 2 | `disable-model-invocation` 제거 후 `claude -p "/loadout:preset"` | **작동함.** 스킬이 로드되고 왜 못 돌리는지 보고 |
 | 3 | `commands/probe-cmd.md` 심고 `claude -p "/loadout:probe-cmd"` | **작동함.** Skill 도구를 안 거치고 본문이 인라인 확장 |
 
 **1번이 결정적이다.** 바이너리 문자열은 `user-invocable only (disable-model-invocation) ... workers cannot invoke it via the [Skill] tool`이라 적어 **`/name`은 남는다고 읽혔다.** 실측에서 슬래시까지 죽었다.
 
 #### 왜 그런가 — 스킬의 슬래시는 모델을 경유한다
 
-**스킬의 `/name`은 파서가 처리하지 않는다. 모델이 처리한다.** 하니스 지시문이 이를 직접 말한다 — **"When the user types `/<skill-name>`, invoke it via Skill. Only use skills listed in the user-invocable skills section"**. 즉 사용자가 친 `/loadout:apply`는 모델에게 전달되고, 모델이 Skill 도구로 부른다. 리스팅에 없으면 모델이 그 이름을 모르므로 `Unknown command`가 난다.
+**스킬의 `/name`은 파서가 처리하지 않는다. 모델이 처리한다.** 하니스 지시문이 이를 직접 말한다 — **"When the user types `/<skill-name>`, invoke it via Skill. Only use skills listed in the user-invocable skills section"**. 즉 사용자가 친 `/loadout:preset`는 모델에게 전달되고, 모델이 Skill 도구로 부른다. 리스팅에 없으면 모델이 그 이름을 모르므로 `Unknown command`가 난다.
 
 ```
 리스팅에 있다  ─┬─→ 모델이 자발적으로 본다 → description 매칭 → 강제 호출 (오탐 표면)
@@ -458,7 +471,7 @@ skillOverrides 정의:
 
 ```
 ① 리스팅에 실린다      claude -p "이름에 loadout 든 스킬 전부 나열"
-                       → loadout / loadout:apply / loadout:probe-cmd   ← command 가 섞여 나옴
+                       → loadout / loadout:preset / loadout:probe-cmd   ← command 가 섞여 나옴
 
 ② 오탐으로 발화한다    description 을 "Reverse the characters in a string of text" 로 바꾸고
                        claude -p "Reverse the characters in the string: hello world"
@@ -475,7 +488,7 @@ skillOverrides 정의:
 | 스킬 (disable 없음) | **~190** | ~350 | Skill 도구 → SKILL.md 로드 |
 | command | **~30** | ~60 | 본문 인라인 확장 |
 
-**~190 대 ~30의 차이는 컴포넌트 종류가 아니라 description 길이다.** loadout의 `apply` 스킬은 TRIGGER/SKIP 방어 문단을 담아 길고, 프로브 command는 한 줄이었다. **command에 같은 방어 문단을 넣으면 같은 ~190을 낸다.**
+**~190 대 ~30의 차이는 컴포넌트 종류가 아니라 description 길이다.** loadout의 `preset` 스킬은 TRIGGER/SKIP 방어 문단을 담아 길고, 프로브 command는 한 줄이었다. **command에 같은 방어 문단을 넣으면 같은 ~190을 낸다.**
 
 > **그러므로 토큰을 아끼는 유일한 방법은 방어를 줄이는 것이다.** 둘은 독립 변수가 아니라 같은 변수(=리스팅에 실리는 description의 길이)의 두 이름이다. §5.6의 이전 판이 "토큰"과 "오탐 표면"을 표의 별도 행으로 나란히 적은 것 자체가 오해였다.
 
@@ -576,7 +589,7 @@ claude plugin install loadout@terryhong97 --scope project
 
 **③이 결정적이다. 설치가 곧 활성화다.** `--scope user`로 하면 `~/.claude/settings.json`에 `true`가 박힌다 — **결정 6("유저 스코프는 항상 OFF")이 설치 한 번으로 깨진다.** 실측으로 사용자 환경이 실제로 오염됐고 복구했다.
 
-**그리고 ③은 `project` 스코프에서 loadout이 소유하는 바로 그 파일이다**(§4.1). 바닐라 `install --scope project`가 로드아웃의 파일에 끼어든다 → `apply`의 기준선 리셋이 그것을 지운다(§8 엣지케이스).
+**그리고 ③은 `project` 스코프에서 loadout이 소유하는 바로 그 파일이다**(§4.1). 바닐라 `install --scope project`가 로드아웃의 파일에 끼어든다 → `preset`의 기준선 리셋이 그것을 지운다(§8 엣지케이스).
 
 #### 설치 스코프는 "어디서 켤 수 있나"를 제한하지 않는다 ★
 
@@ -590,7 +603,7 @@ cd other/ && claude plugin enable loadout@terryhong97 --scope project
 
 **성공한다.** 설치는 ①전역 캐시 + ②전역 인벤토리를 만드는 일이고, 그 뒤로는 **아무 스코프 어느 디렉터리에서든 enable 할 수 있다.** 스코프는 "설치를 누가 선언했나"의 라벨이지 접근 제한이 아니다.
 
-**함의: 프리셋 후보가 되기 위한 조건은 "유저 스코프 설치"가 아니라 그냥 "설치되어 있음"이다.** 프로젝트 스코프로 설치된 플러그인도 다른 워크트리의 로드아웃에 그대로 넣을 수 있다.
+**함의: 프리셋 후보가 되기 위한 조건은 "유저 스코프 설치"가 아니라 그냥 "설치되어 있음"이다.** 프로젝트 스코프로 설치된 플러그인도 다른 워크트리의 프리셋에 그대로 넣을 수 있다.
 
 #### 중복 설치는 무해하다
 
@@ -707,7 +720,7 @@ $ git show HEAD:.claude/settings.json
 
 이 하나가 세 가지를 가능하게 한다:
 
-1. **로드아웃 전환 시 누적 방지** — 적용 전에 `git checkout .claude/settings.json`으로 팀 원본 복원 후 로드아웃 적용. (실측: 누적 6개 → 리셋 → 정확히 1,4,5)
+1. **프리셋 전환 시 누적 방지** — 적용 전에 `git checkout .claude/settings.json`으로 팀 원본 복원 후 프리셋 적용. (실측: 누적 6개 → 리셋 → 정확히 1,4,5)
 2. **충돌 정책** — 팀이 `false`로 막은 목록을 읽어 존중할 수 있다.
 3. **출처 분해** — `save` 시 "팀이 켠 것"과 "내가 켠 것"을 구분한다.
 
@@ -758,10 +771,10 @@ user  <  project  <  local
 ~/.claude/skills/loadout/              ← 플러그인. loadout@skills-dir 로 자동 로드
     .claude-plugin/plugin.json         ← { "name": "loadout", "skills": ["./"] }
     SKILL.md                           ← 루트
-    skills/<각 동작>/SKILL.md          ← loadout:apply, loadout:save, ...
+    skills/<각 동작>/SKILL.md          ← loadout:preset, loadout:save, ...
     hooks/                             ← SessionStart (플러그인 내장)
     bin/loadout                        ← 실행 스크립트
-~/.claude/loadout/loadouts.json        ← 로드아웃 정의 (저장소와 무관한 '내 업무 분류')
+~/.claude/loadout/presets.json        ← 프리셋 정의 (저장소와 무관한 '내 업무 분류')
 ```
 
 **왜 유저 스코프인가:** 로드아웃은 "내 업무 분류"이지 "이 프로젝트의 속성"이 아니다. 저장소 안에 두면 저장소마다 달라지고 커밋 위험이 생긴다. 유저 스코프에 두면 **어느 워크트리·어느 저장소에서든 `/loadout`이 뜬다.**
@@ -775,9 +788,9 @@ user  <  project  <  local
     codex-inline       / codex-openai-codex
 ```
 
-`loadout@skills-dir`로 개발하다 `loadout@내마켓플레이스`로 배포하는 순간 로드아웃 정의가 사라진 것처럼 보인다.
+`loadout@skills-dir`로 개발하다 `loadout@내마켓플레이스`로 배포하는 순간 프리셋 정의가 사라진 것처럼 보인다.
 
-**구분 기준:** `CLAUDE_PLUGIN_DATA`는 **플러그인이 만든 캐시·상태**(사라져도 재생성됨)용이다. `loadouts.json`은 **사용자가 만든 자산**(사라지면 안 됨)이다. 후자는 플러그인 ID와 무관한 고정 경로에 둔다.
+**구분 기준:** `CLAUDE_PLUGIN_DATA`는 **플러그인이 만든 캐시·상태**(사라져도 재생성됨)용이다. `presets.json`은 **사용자가 만든 자산**(사라지면 안 됨)이다. 후자는 플러그인 ID와 무관한 고정 경로에 둔다.
 
 ### 5.2 저장소 레이아웃 — 마켓플레이스 하나, 플러그인 여럿 (1:N)
 
@@ -796,9 +809,9 @@ user  <  project  <  local
         plugins/
             loadout/                       ← ★ 첫 번째 플러그인. 링크 대상
                 .claude-plugin/plugin.json ← name·version·license·keywords·skills:["./"]
-                SKILL.md                   ← 루트 (모델 호출 허용)
-                skills/apply/SKILL.md      ← 하위 스킬 (§5.7 — description 이 방어)
-                skills/… (12개)            ← 이 디렉터리는 자동 스캔됨 (§3.9)
+                SKILL.md                   ← ★ 유일한 스킬. 자연어 진입 라우팅
+                references/preset.md …     ← 상세 규칙. 루트가 필요할 때만 Read (§5.6)
+                commands/preset.md …       ← ★ 결정론적 문 10개. !`bin/loadout …` 직행
                 hooks/hooks.json           ← 훅 '선언' (§3.9 — 스캐폴드 표준)
                 hooks-handlers/session-start.py  ← 훅 '핸들러' (별도 디렉터리)
                 bin/loadout                ← 엔진 스크립트
@@ -820,7 +833,7 @@ user  <  project  <  local
 GitHub 저장소   TerryHong97/claude-plugins  ← 주소 (clone 대상)
   └ 마켓플레이스  terryhong97               ← marketplace.json 의 "name"
       └ 플러그인   loadout                  ← plugin.json 의 "name"      (여럿 중 하나)
-          └ 스킬   loadout:apply            ← SKILL.md 의 "name"
+          └ 스킬   loadout:preset            ← SKILL.md 의 "name"
 
 최종 ID: loadout@terryhong97   = <플러그인>@<마켓플레이스>
 ```
@@ -889,7 +902,7 @@ ln -s ~/projects/claude-plugins/.claude/worktrees/<이름>/plugins/loadout ~/.cl
 
 #### 5.3.3 테스트는 다른 곳에서
 
-**작성 장소와 실행 장소가 다르다.** `~/projects/claude-plugins/`에서 `/loadout apply backend`를 쳐봐야 의미가 없다 — 여기엔 팀 설정도, 워크트리도, 로드아웃을 걸 이유도 없다. **워크트리가 실제로 여러 개 있는 다른 프로젝트에서 테스트해야 한다.** 개정판 §8.3의 통찰이 그대로 유효하다.
+**작성 장소와 실행 장소가 다르다.** `~/projects/claude-plugins/`에서 `/loadout preset backend`를 쳐봐야 의미가 없다 — 여기엔 팀 설정도, 워크트리도, 프리셋을 걸 이유도 없다. **워크트리가 실제로 여러 개 있는 다른 프로젝트에서 테스트해야 한다.** 개정판 §8.3의 통찰이 그대로 유효하다.
 
 #### 5.3.4 `skills-dir` 플러그인의 성질
 
@@ -955,7 +968,7 @@ claude plugin update loadout@terryhong97              # "restart required to app
 - claude plugin eval plugins/loadout                   # 스킬 의도 판정 (아래)
 ```
 
-**`claude plugin eval`이 §5.2의 `tests/`가 못 하는 것을 한다.** `bin/loadout apply backend`가 옳게 동작하는지는 셸 테스트로 잡히지만, **"백엔드로 바꿔줘"를 루트 스킬이 `apply backend`로 판정하는지**는 모델을 태워야만 잡힌다(§5.5의 1→2층). 오탐 방어(§5.7)도 같은 성질이다 — "이거 저장해줘"에 `loadout:save`가 안 걸리는지는 eval의 영역이다.
+**`claude plugin eval`이 §5.2의 `tests/`가 못 하는 것을 한다.** `bin/loadout preset backend`가 옳게 동작하는지는 셸 테스트로 잡히지만, **"백엔드로 바꿔줘"를 루트 스킬이 `preset backend`로 판정하는지**는 모델을 태워야만 잡힌다(§5.5의 1→2층). 오탐 방어(§5.7)도 같은 성질이다 — "이거 저장해줘"에 `loadout:save`가 안 걸리는지는 eval의 영역이다.
 
 > **정정 기록(2026-07-17):** 이 절의 이전 판은 "version 올리기 — marketplace.json 과 plugin.json 둘 다"와 "`git tag v0.2.0 && git push --tags`"라고 적었다. **둘 다 실측 없이 쓴 추정이었고 틀렸다.** 실제로는 version이 **3곳**(marketplace.json 안에만 2개)이고, 태그 형식은 **`{name}--v{version}`**이며, 무엇보다 **태그는 배포 경로가 아니다**(배포는 `main` push). 그리고 개정2판이 "릴리스 스크립트를 만들어야 한다"고 본 문제를 **네이티브 `claude plugin tag`가 이미 해결하고 있었다.** 명령의 존재 자체를 몰랐다 — `claude plugin --help`를 한 번도 안 봤기 때문이다. 근거: §3.8.
 
@@ -968,8 +981,8 @@ claude plugin update loadout@terryhong97              # "restart required to app
 ```
 1층  사용자     /loadout 백엔드로 바꿔줘         ← 자유. 자연어 허용
 2층  모델       SKILL.md 읽고 의도 판정          ← 의도 목록이 울타리
-                → { intent: apply, preset: backend }
-3층  스크립트   bin/loadout apply backend       ← 엄격. 결정론적
+                → { intent: preset, preset: backend }
+3층  스크립트   bin/loadout preset backend       ← 엄격. 결정론적
                 → git·plugin CLI 실제 실행, JSON 반환
 4층  모델       결과를 사람 말로 보고
 ```
@@ -980,9 +993,9 @@ claude plugin update loadout@terryhong97              # "restart required to app
 
 | 동작 | 확인 |
 |---|---|
-| `apply` `sync` `status` `doctor` `add` `drop` `list` | 바로 실행 |
-| `save` `new` `edit` `adopt` | 바로 실행 + 결과 보고 |
-| `delete` | **확인 필수** |
+| `install` `preset` `sync` `status` `doctor` `attach` `detach` `list` | 바로 실행 |
+| `save` `new` `edit` | 바로 실행 + 결과 보고 |
+| `uninstall` `delete` | **확인 필수** |
 
 ### 5.6 왜 플러그인 + 하위 스킬인가
 
@@ -1015,7 +1028,7 @@ details 가 말하는 것:   apply ~190       루트 SKILL.md (누락, 0)     co
 실제로 실리는 것:       apply ~190 ✔     루트 SKILL.md description 전문
 ```
 
-**`apply` 쪽은 이제 맞는다**(`disable-model-invocation`을 뗐으므로 실제로 리스팅에 실린다). **남은 오차는 루트 스킬 누락 하나**다 — `skills: ["./"]`를 인벤토리가 안 센다. 따라서 `details`의 always-on 합계는 **항상 루트 description 하나만큼 과소**다. 토큰 예산이 실제로 중요해지면 **리스팅에 뭐가 실렸는지 직접 보는 것**(`claude -p`로 새 세션에 물어보기 — §3.10)이 유일하게 정확하다.
+**`preset` 쪽은 이제 맞는다**(`disable-model-invocation`을 뗐으므로 실제로 리스팅에 실린다). **남은 오차는 루트 스킬 누락 하나**다 — `skills: ["./"]`를 인벤토리가 안 센다. 따라서 `details`의 always-on 합계는 **항상 루트 description 하나만큼 과소**다. 토큰 예산이 실제로 중요해지면 **리스팅에 뭐가 실렸는지 직접 보는 것**(`claude -p`로 새 세션에 물어보기 — §3.10)이 유일하게 정확하다.
 
 #### 네 번째 선택지 — `commands/` (미결)
 
@@ -1044,7 +1057,7 @@ details 가 말하는 것:   apply ~190       루트 SKILL.md (누락, 0)     co
  via the [Skill] tool due to disable-model-invocation"
 ```
 
-**`user-invocable only`가 "`/name`은 살아있다"로 읽혔다. 틀렸다** — §3.10의 실측 1번에서 `/loadout:apply`가 **`Unknown command`**로 죽었다. 리스팅에서 빠지면 슬래시 파서도 그 이름을 모른다. **`disable-model-invocation`을 걸면 하위 스킬은 모델도 못 부르고 사용자도 못 부르는, 아무도 열지 않는 마크다운 파일이 된다.**
+**`user-invocable only`가 "`/name`은 살아있다"로 읽혔다. 틀렸다** — §3.10의 실측 1번에서 `/loadout:preset`가 **`Unknown command`**로 죽었다. 리스팅에서 빠지면 슬래시 파서도 그 이름을 모른다. **`disable-model-invocation`을 걸면 하위 스킬은 모델도 못 부르고 사용자도 못 부르는, 아무도 열지 않는 마크다운 파일이 된다.**
 
 `skillOverrides` 대안(`user-invocable-only`)도 **못 쓴다.** 정의상으로는 정확히 우리가 원하는 상태를 주지만(`hides it from the model but keeps /name`), **코드가 플러그인 스킬을 하드 배제한다** — `source==="plugin"`이면 오버라이드를 조회조차 하지 않는다. 마켓플레이스 설치본으로 실측 확인했다(§3.12). **설치 시 그 설정을 써주는 스크립트를 두는 안도 같은 이유로 성립하지 않는다** — 막힌 곳이 "누가 쓰느냐"가 아니라 "효과가 없다"이기 때문이다.
 
@@ -1056,7 +1069,7 @@ details 가 말하는 것:   apply ~190       루트 SKILL.md (누락, 0)     co
 
 ```
 TRIGGER only when the user names a loadout to put on this worktree
-  ("apply backend", "switch this worktree to frontend").
+  ("preset backend", "switch this worktree to frontend").
 SKIP — this overrides every trigger — when "apply" means anything else:
   applying a patch, a migration, a config, a style, a fix, a suggestion,
   or a change to the user's own code.
@@ -1072,8 +1085,8 @@ This skill only changes which plugins are enabled in one worktree; it never edit
 이전 판은 `disable-model-invocation` 때문에 **"루트가 하위를 호출하는 라우팅이 성립하지 않는다"**고 적었다(결정 16). 이제 하위도 리스팅에 있으므로 **모델이 부를 수 있다.** 그러나 **여전히 부르지 않는다** — 라우팅은 두 번의 모델 왕복(루트 로드 → 하위 로드)을 추가하는데, 루트가 이미 `bin/loadout <intent>`를 직접 부를 수 있어 얻는 게 없다.
 
 ```
-/loadout:apply backend    → 하위 스킬 로드 → bin/loadout apply backend
-/loadout 백엔드로 바꿔줘   → 루트 스킬 로드 → bin/loadout apply backend
+/loadout:preset backend    → 하위 스킬 로드 → bin/loadout preset backend
+/loadout 백엔드로 바꿔줘   → 루트 스킬 로드 → bin/loadout preset backend
 ```
 
 **즉 결론(라우팅 없음)은 같고 근거가 바뀌었다.** 전에는 "구조적으로 불가능해서"였고 지금은 "가능하지만 이득이 없어서"다. §8.5의 취지대로 구분해 적어둔다 — 6개월 뒤 "왜 라우팅 안 했지?"에 대한 답이 달라진다.
@@ -1087,7 +1100,7 @@ This skill only changes which plugins are enabled in one worktree; it never edit
 ### 6.1 최초 1회 (평생)
 
 1. 플러그인 설치. **유저 스코프에선 전부 끈다.** (사용자 환경은 이미 7개 전부 `false` — 완료된 상태)
-2. `loadouts.json` 작성.
+2. `presets.json` 작성.
 3. 저장소별 준비: **없음.** `/loadout`이 자동 처리한다.
 
 ```json
@@ -1104,9 +1117,9 @@ This skill only changes which plugins are enabled in one worktree; it never edit
 
 ### 6.2 새 워크트리가 생김
 
-세션 생성 시 **워크트리 체크박스를 켜면** 만들어진다(자동이 아니다 — §2.4). 이 시점의 워크트리는 **로드아웃이 없다.** 팀 설정만 적용된 상태로 태어난다 — 안전한 기본값이다. (실측: 새 워크트리는 항상 비트 `H`, `_loadout` 없음. 물려받을 것 자체가 없다.)
+세션 생성 시 **워크트리 체크박스를 켜면** 만들어진다(자동이 아니다 — §2.4). 이 시점의 워크트리는 **프리셋이 없다.** 팀 설정만 적용된 상태로 태어난다 — 안전한 기본값이다. (실측: 새 워크트리는 항상 비트 `H`, `_loadout` 없음. 물려받을 것 자체가 없다.)
 
-**워크트리를 안 만들고 그 폴더에서 바로 작업해도 로드아웃은 동작한다.** `project` 스코프는 디렉터리별이므로 그 폴더에 걸린다. 다만 그러면 §8.4 D2("메인에는 로드아웃을 걸지 않는다")와 충돌하므로, 팀이 `.claude/settings.json`을 쓰는 저장소에서는 워크트리를 만들어 작업하는 편이 안전하다.
+**워크트리를 안 만들고 그 폴더에서 바로 작업해도 로드아웃은 동작한다.** `project` 스코프는 디렉터리별이므로 그 폴더에 걸린다. 다만 그러면 §8.4 D2("메인에는 프리셋을 걸지 않는다")와 충돌하므로, 팀이 `.claude/settings.json`을 쓰는 저장소에서는 워크트리를 만들어 작업하는 편이 안전하다.
 
 ### 6.3 `/loadout backend`
 
@@ -1155,18 +1168,18 @@ SessionStart 훅이 첫 줄에 상태를 띄운다(§9).
 | 구분 | 명령 | 하는 일 |
 |---|---|---|
 | **가져오기** | `loadout:install <github|plugin@mp>` | **★ 신설.** 설치 **+ 즉시 유저 스코프 비활성화.** 멱등 |
-| | `loadout:uninstall <plugin@mp>` | **★ 신설.** 제거 + 로드아웃 정의에서 참조 정리 |
-| **적용** | `loadout:apply <이름>` | 로드아웃 적용. 리셋 후 적용이라 전환도 동일 |
+| | `loadout:uninstall <plugin@mp>` | **★ 신설.** 제거 + 프리셋 정의에서 참조 정리. **인자는 플러그인 ID다**(GitHub 링크가 아니다 — 지울 때는 이미 설치된 것을 이름으로 지목한다). **확인 필수** |
+| **적용** | `loadout:preset <이름>` | 프리셋 적용. 리셋 후 적용이라 전환도 동일 |
 | | `loadout:sync` | 팀 변경 받기 (skip-worktree가 pull을 막았을 때) |
 | | `loadout:status` | 이 워크트리가 뭘 켜고 있나 (출처별) |
 | | `loadout:doctor [--fix]` | 오타·유저 오염·저장소 local 오염·좀비 점검. `--fix`가 표류 수습 |
 | **임시 조정** | `loadout:attach <plugin@mp>` | **★ 개명**(←`add`). 이 워크트리에만 부착. `_loadout.extra`에 기록 |
 | | `loadout:detach <plugin@mp>` | **★ 개명**(←`drop`). 부착 해제 |
-| | `loadout:save <새이름>` | 현재 상태를 새 로드아웃으로 (출처 분해) |
-| **정의** | `loadout:list` | 로드아웃 목록 |
-| | `loadout:new <이름> [--from=]` | 새 로드아웃 (복사 가능) |
+| | `loadout:save <새이름>` | 현재 상태를 새 프리셋으로 (출처 분해) |
+| **정의** | `loadout:list` | 프리셋 목록 |
+| | `loadout:new <이름> [--from=]` | 새 프리셋 (복사 가능) |
 | | `loadout:edit <이름>` | 편집 |
-| | `loadout:delete <이름>` | 삭제 (확인 필수) |
+| | `loadout:delete <이름>` | 삭제 (**확인 필수**) |
 | ~~**편입**~~ | ~~`loadout:adopt`~~ | **폐기**(§7.4). `install`이 돌아오면서 대체품이 원본을 밀어낼 수 없게 됐다 |
 
 **`install`과 `attach`는 층이 다르다 — 여기가 이전 판에서 가장 많이 혼동된 지점이다.**
@@ -1174,7 +1187,7 @@ SessionStart 훅이 첫 줄에 상태를 띄운다(§9).
 ```
 install   플러그인을 이 컴퓨터에 가져온다 (+ 유저 스코프 OFF)   ← 프리셋 '후보'가 됨. 1회
 attach    이미 설치된 것을 이 워크트리에만 임시로 켠다          ← 프리셋 '밖'. 워크트리별
-apply     프리셋을 이 워크트리에 통째로 건다                     ← 프리셋 '안'
+preset    프리셋을 이 워크트리에 통째로 건다                     ← 프리셋 '안'
 ```
 
 `add`/`drop`이라는 이름이 `install`과 헷갈렸다(사용자 지적). **`attach`/`detach`는 loadout 은유(총기 부착물)에 맞고, `install`과 층이 다름이 어휘로 드러난다.**
@@ -1189,7 +1202,7 @@ apply     프리셋을 이 워크트리에 통째로 건다                     
 5. 비트 켜기
 ```
 
-2번에서 **로드아웃을 그냥 버리는 게 핵심**이다. 로드아웃은 `loadouts.json`에서 재생성되는 파생 데이터이므로 지킬 필요가 없다.
+2번에서 **로드아웃을 그냥 버리는 게 핵심**이다. 로드아웃은 `presets.json`에서 재생성되는 파생 데이터이므로 지킬 필요가 없다.
 
 ### 7.2 `save` — 출처 4갈래 분해
 
@@ -1199,8 +1212,8 @@ apply     프리셋을 이 워크트리에 통째로 건다                     
 현재 켜진 것 : 5, 3, 6, 7, 2, 1번
 
   팀이 켠 것      : 5번   ← git show HEAD:
-  _always         : 2번   ← loadouts.json
-  로드아웃(backend) : 3,6,7 ← loadouts.json + _loadout.preset
+  _always         : 2번   ← presets.json
+  프리셋(backend) : 3,6,7 ← presets.json + _loadout.preset
   extra           : 1번   ← _loadout.extra
   출처 불명        : 없음
 
@@ -1218,8 +1231,8 @@ apply     프리셋을 이 워크트리에 통째로 건다                     
 | 명령 | `extra` | 이유 |
 |---|---|---|
 | `sync` | **유지** | 팀 변경을 받는 것뿐 |
-| `apply <같은 로드아웃>` | **버림 + 경고** | 로드아웃을 명시적으로 다시 거는 행위 |
-| `apply <다른 로드아웃>` | **버림** | 업무가 바뀜 |
+| `preset <같은 프리셋>` | **버림 + 경고** | 프리셋을 명시적으로 다시 거는 행위 |
+| `preset <다른 프리셋>` | **버림** | 업무가 바뀜 |
 
 `--keep-extra`로 유지 가능.
 
@@ -1282,7 +1295,7 @@ loadout:install https://github.com/foo/bar
 
 > **네이밍이 실패했다는 신호도 있었다.** 저작자가 두 번 설명했는데도 사용자가 두 번 다 "무슨 역할인지 모르겠다"고 했다. §17이 네이밍 원칙으로 "의미가 정확할 것"을 걸었으니 이건 실패다. **다만 진짜 문제는 이름이 아니라 그 액션이 존재할 이유가 사라진 것이었다** — 이름이 안 통한 것은 증상이었다. **이름이 계속 설명되지 않으면 그 개념을 의심하라.**
 
-`uninstall`도 함께 되살린다. 이전 판은 "UI로 지우면 좀비 ID가 남고 그건 `doctor`가 잡는다"며 뺐는데, **`doctor`가 잡는 것과 애초에 안 생기게 하는 것은 다르다.** `loadout:uninstall`은 제거하면서 `loadouts.json`의 참조까지 정리한다.
+`uninstall`도 함께 되살린다. 이전 판은 "UI로 지우면 좀비 ID가 남고 그건 `doctor`가 잡는다"며 뺐는데, **`doctor`가 잡는 것과 애초에 안 생기게 하는 것은 다르다.** `loadout:uninstall`은 제거하면서 `presets.json`의 참조까지 정리한다.
 
 ---
 
@@ -1295,9 +1308,9 @@ loadout:install https://github.com/foo/bar
 | # | 상황 | 무슨 일이 | 해소 |
 |---|---|---|---|
 | **A1** | 팀이 `.claude/settings.json`을 **처음 도입**하는 순간 | ignored 파일은 git 눈에 "없는 것"이라 **경고 없이 덮임** → 로드아웃 증발 | **SessionStart 훅**이 다음 세션에 `_loadout` 부재로 감지. 일생에 한 번뿐이고, 이후 tracked라 skip 모드로 넘어가 git이 지켜준다 |
-| **A2** | `loadouts.json`에 오타 | CLI가 **검증을 안 함** — 없는 플러그인도 `true`로 씀 → 조용히 안 켜짐 | **훅 + `doctor`**가 `installed_plugins.json`과 대조 |
+| **A2** | `presets.json`에 오타 | CLI가 **검증을 안 함** — 없는 플러그인도 `true`로 씀 → 조용히 안 켜짐 | **훅 + `doctor`**가 `installed_plugins.json`과 대조 |
 | **A3** | UI로 플러그인 설치 | 유저 스코프에 켜짐 → 워크트리 14개 전부에 나타남 | **훅 + `adopt`** |
-| **A4** | UI로 플러그인 삭제 | `loadouts.json`에 좀비 ID → A2와 동일 | **훅 + `doctor`** |
+| **A4** | UI로 플러그인 삭제 | `presets.json`에 좀비 ID → A2와 동일 | **훅 + `doctor`** |
 
 ### 8.2 시끄러운 실패 — git이 막아줌. 복구 절차만 필요
 
@@ -1321,8 +1334,8 @@ loadout:install https://github.com/foo/bar
 
 | # | 상황 | 해소 |
 |---|---|---|
-| D1 | 로드아웃 전환 시 누적 (`enable`만 반복하면 6개가 켜짐) | **기준선 리셋** (§4.4) |
-| D2 | 메인 워크트리에서 `apply` 실행 | 스킬이 **거부**. 메인이 오염되면 `git pull`부터 막혀 팀 동기화가 통째로 멈춘다 |
+| D1 | 프리셋 전환 시 누적 (`enable`만 반복하면 6개가 켜짐) | **기준선 리셋** (§4.4) |
+| D2 | 메인 워크트리에서 `preset` 실행 | 스킬이 **거부**. 메인이 오염되면 `git pull`부터 막혀 팀 동기화가 통째로 멈춘다 |
 | D3 | 저장소 루트 `settings.local.json`에 `enabledPlugins` | `doctor`·훅이 점검. 모든 워크트리를 무력화하는 최우선 문제 |
 
 ### 8.5 충돌 정책
@@ -1355,8 +1368,8 @@ onConflict=team   → 건너뛰고 "7번은 팀이 막아서 제외" 보고
 |---|---|
 | 플러그인 추가 | UI로 설치 → 훅이 감지 → `adopt` |
 | 마켓플레이스 추가 | 유저 스코프, 워크트리 무관. UI로 |
-| 플러그인/마켓플레이스 삭제 | 훅·`doctor`가 좀비 감지. 좀비는 그 워크트리에서 `apply` 재실행 시 **기준선 리셋으로 자동 소멸** |
-| 유저 레벨에 항상 켜고 싶은 것 | **유저 스코프로 켜지 말고** `loadouts.json`의 `_always`에. 불변식("유저는 항상 OFF")이 안 깨진다 |
+| 플러그인/마켓플레이스 삭제 | 훅·`doctor`가 좀비 감지. 좀비는 그 워크트리에서 `preset` 재실행 시 **기준선 리셋으로 자동 소멸** |
+| 유저 레벨에 항상 켜고 싶은 것 | **유저 스코프로 켜지 말고** `presets.json`의 `_always`에. 불변식("유저는 항상 OFF")이 안 깨진다 |
 | 로드아웃 추가/삭제/복사 | `new [--from=]`, `delete` |
 | 현재 워크트리에만 임시 추가 | `add` / `drop` |
 | 그 상태를 로드아웃으로 | `save` |
@@ -1372,7 +1385,7 @@ onConflict=team   → 건너뛰고 "7번은 팀이 막아서 제외" 보고
 ```
 ~/.claude/plugins/installed_plugins.json   → 실제 설치 목록
 ~/.claude/settings.json                    → 유저 스코프 enabledPlugins
-~/.claude/loadout/loadouts.json            → 정의 + _always + _ignore
+~/.claude/loadout/presets.json            → 정의 + _always + _ignore
 <cwd>/.claude/settings.json                → 이 워크트리의 _loadout
 ```
 
@@ -1384,7 +1397,7 @@ onConflict=team   → 건너뛰고 "7번은 팀이 막아서 제외" 보고
 |---|---|---|
 | 1 | 로드아웃 증발 | 워크트리인데 `_loadout` 없음 |
 | 2 | UI 설치 오염 | 유저 `settings.json`에 `true` (loadout 자신·`_ignore` 제외) |
-| 3 | 좀비 ID | `loadouts.json`의 ID ∉ `installed_plugins.json` |
+| 3 | 좀비 ID | `presets.json`의 ID ∉ `installed_plugins.json` |
 | 4 | 메인 오염 | 메인인데 `_loadout` 있음 |
 | 5 | 저장소 local 오염 | `<repo>/.claude/settings.local.json`에 `enabledPlugins` |
 
@@ -1413,7 +1426,7 @@ onConflict=team   → 건너뛰고 "7번은 팀이 막아서 제외" 보고
 
 ## 10. 자기 자신을 끄는 문제
 
-`loadout`은 어디서든 떠야 하므로 항상 켜져 있어야 한다. `skills-dir` 플러그인은 **기본으로 켜지므로**(실측: 유저 `settings.json`에 등록하지 않았는데 `enabled=True`) 유저 스코프에 명시할 필요는 없다. 그러나 `exclusive`가 "로드아웃에 없는 건 다 끈다"를 곧이곧대로 실행하면 **자기를 끈다.** 그러면 스킬이 사라져 자가 복구가 불가능하고, **훅도 플러그인 안에 있으니 같이 죽어서 알림조차 없다.** 조용히 사라진다.
+`loadout`은 어디서든 떠야 하므로 항상 켜져 있어야 한다. `skills-dir` 플러그인은 **기본으로 켜지므로**(실측: 유저 `settings.json`에 등록하지 않았는데 `enabled=True`) 유저 스코프에 명시할 필요는 없다. 그러나 `exclusive`가 "프리셋에 없는 건 다 끈다"를 곧이곧대로 실행하면 **자기를 끈다.** 그러면 스킬이 사라져 자가 복구가 불가능하고, **훅도 플러그인 안에 있으니 같이 죽어서 알림조차 없다.** 조용히 사라진다.
 
 **위험이 실증됐다.** `skills-dir` 플러그인도 `project` 스코프에서 정상적으로 꺼진다:
 
@@ -1431,8 +1444,8 @@ $ claude plugin disable linktest@skills-dir --scope project
 **1층 — 구조적 (핵심).** `exclusive`의 대상을 좁힌다.
 
 ```
-지금 정의:  "로드아웃에 없는 건 전부 끈다"
-수정 정의:  "팀이 enabledPlugins 에 켜둔 것 중, 로드아웃에 없는 걸 끈다"
+지금 정의:  "프리셋에 없는 건 전부 끈다"
+수정 정의:  "팀이 enabledPlugins 에 켜둔 것 중, 프리셋에 없는 걸 끈다"
 ```
 
 끄는 대상 = `git show HEAD:` 에서 `true`인 것 − 로드아웃 − `_always`. **loadout은 유저 스코프에 있지 팀 파일에 없으므로 사정권 밖이다.** 예외 처리 없이 안전해진다.
@@ -1464,7 +1477,7 @@ claude plugin enable loadout@skills-dir --scope project
 - 신뢰한 소스의 플러그인만 사용한다. Anthropic은 서드파티 플러그인 내용을 검증하지 않는다.
 - 로드아웃은 셸을 실행하는 훅, 외부 프로그램을 여는 MCP, 광범위한 도구 권한을 포함할 수 있다. 적용 전 무엇이 추가되는지 보여준다.
 - **팀의 `permissions.deny`를 로드아웃이 건드리지 않는다.** 로드아웃은 `enabledPlugins`만 다룬다(§8.5).
-- 자격증명을 `loadouts.json`에 저장하지 않는다.
+- 자격증명을 `presets.json`에 저장하지 않는다.
 
 ---
 
@@ -1481,23 +1494,23 @@ claude plugin enable loadout@skills-dir --scope project
 
 ## 13. 확정된 결정 목록
 
-1. 워크트리 생성과 로드아웃 적용을 합치지 않는다. 사용자가 명시적으로 한 번 적용한다.
+1. 워크트리 생성과 프리셋 적용을 합치지 않는다. 사용자가 명시적으로 한 번 적용한다.
 2. **`project` 스코프를 쓴다.** `local`은 저장소 전역이라 쓸 수 없다.
 3. **커밋하지 않는다.** tracked면 `skip-worktree`, untracked면 `.git/info/exclude`.
 4. **팀 원본이 기준선이다.** 별도 상태 파일을 두지 않는다.
 5. **`_loadout` 메타데이터**를 `settings.json`에 둔다(Claude Code가 무시, CLI가 보존). **`_ignore`는 두지 않는다**(2026-07-17 4차) — `_always`와 결과가 같은데(둘 다 모든 워크트리에서 켜짐) `_always`는 loadout이 관리하므로 `doctor`가 경고하지 않는다. **관리 밖에 두는 것보다 관리 안에서 "항상 켬"이 낫다**(§7.4).
 6. **유저 스코프는 항상 OFF.** 항상 켜고 싶은 건 `_always`로.
-7. **메인 워크트리에는 로드아웃을 걸지 않는다.** 메인은 팀 동기화 창구다.
+7. **메인 워크트리에는 프리셋을 걸지 않는다.** 메인은 팀 동기화 창구다.
 8. 기본 모드 `exclusive`, 기본 충돌 정책 `team`.
 9. **저장소는 하나.** clone을 늘리지 않는다.
-10. 로드아웃 정의와 스킬은 **유저 스코프**에 둔다.
+10. 프리셋 정의와 스킬은 **유저 스코프**에 둔다.
 11. **플러그인 + 하위 스킬** 구조. `loadout:` 네임스페이스.
 12. 훅은 **플러그인 안**에 둔다.
 13. **~~설치·삭제는 네이티브 UI에 맡기고 사후 편입(`adopt`)한다~~ → 2026-07-17 4차 폐기.** `install`/`uninstall`을 되살리고 `adopt`을 버린다(§7.4). 전제(`install` = enable, 기본 scope = user)는 실측으로 **옳았으나**(§3.13), 거기서 "그러니 `install`을 만들지 마라"로 간 것이 **비약이었다** — UI를 못 이기는 것과 `install`이 쓸모없는 것은 다른 명제다. `loadout install`은 **설치 + 즉시 유저 스코프 OFF**라 바닐라와 결과가 다르고, **바닐라 UI는 이 설계가 요구하는 상태를 만들 수 없다.** 마켓플레이스 추가는 `install`이 GitHub 링크를 받으며 내부적으로 처리한다.
 14. 감지는 **SessionStart 훅**이 자동으로 한다.
 15. **자기 자신은 절대 끄지 않는다** — 4층 방어.
 16. **~~하위 스킬 전부에 `disable-model-invocation: true`~~ → 폐기(2026-07-17, 3차).** 걸면 슬래시까지 죽어 하위 스킬이 아무도 못 여는 파일이 된다(§3.10 실측). **아무 스킬에도 걸지 않는다.** 오탐 방어는 각 description의 TRIGGER/SKIP이 진다(§5.7). 라우팅 없음은 유지 — 근거가 "불가능해서"에서 **"가능하지만 이득이 없어서"**로 바뀌었다.
-17. `loadouts.json`은 **`CLAUDE_PLUGIN_DATA`가 아니라 고정 경로**(`~/.claude/loadout/`)에 둔다. 사용자 자산이므로.
+17. `presets.json`은 **`CLAUDE_PLUGIN_DATA`가 아니라 고정 경로**(`~/.claude/loadout/`)에 둔다. 사용자 자산이므로.
 18. **명칭은 `loadout` 단일 어휘로 통일**(§17). 2026-07-17 확정.
 19. **저장소 하나 = 마켓플레이스 하나 + 플러그인 여럿 (1:N).** ~~플러그인 하나~~는 2026-07-17 3차에 폐기 — 참조 사례를 codex(1:1) 하나만 봤던 탓이고, 네이티브 표준은 1:N이다(§3.11). `TerryHong97/claude-plugins` 저장소에 마켓플레이스 `terryhong97`, 그 안에 `plugins/loadout/`이 첫 번째 → `loadout@terryhong97`(§5.2). 처음부터 `git init` + GitHub 배포 전제로 만든다.
 20. **개발은 `~/projects/claude-plugins/plugins/loadout`을 `~/.claude/skills/loadout`으로 심볼릭 링크**(§5.3). 링크 대상은 저장소 루트가 아니라 `plugins/loadout`. **플러그인이 늘면 링크도 는다**(플러그인당 하나).
@@ -1511,7 +1524,7 @@ claude plugin enable loadout@skills-dir --scope project
 28. **`metadata.version`을 쓰지 않는다**(2026-07-17, 3차). 1:N에서 "마켓플레이스 버전"은 의미가 없고, 참조 사례는 `metadata` 블록 자체가 없다(§3.11). 결과로 version이 2곳으로 줄고 **`tag`·`validate`가 둘 다 대조하므로 사각지대가 0이 된다**(§5.4.1). §16의 리스크 한 항목이 이걸로 사라졌다.
 29. **`README`·`LICENSE`는 플러그인마다 둔다. `CHANGELOG`도 플러그인 단위다. `docs/`는 저장소 루트에 둔다**(2026-07-17, 3차). 앞의 둘은 네이티브 표준이고(40/51, 39/51 — §3.11), `CHANGELOG`는 표준에 없지만(0/51) §1.1의 목표상 필요하며 플러그인 단위여야 1:N에서 의미가 성립한다. `docs/`를 플러그인 안에 넣으면 스캔된다(§5.3).
 31. **`install`/`uninstall`을 둔다. `adopt`을 폐기한다**(2026-07-17, 4차). 결정 13의 반전 — 근거는 §7.4. `install`은 **GitHub 링크를 기본 인자로** 받고(사용자: "99%는 깃헙 링크가 온다"), **멱등하며**(중복 설치 무해 — §3.13 실측), 반드시 **설치 직후 `disable --scope user`**를 한다. 이게 바닐라와 갈리는 유일하고 결정적인 지점이다.
-32. **`add`/`drop`을 `attach`/`detach`로 개명한다**(2026-07-17, 4차). `add`가 `install`과 헷갈렸다(사용자 지적). 셋은 층이 다르다 — `install`(이 컴퓨터로 가져옴) / `attach`(이 워크트리에만 임시로) / `apply`(프리셋 통째로). `attach`는 loadout 은유(총기 부착물)에 맞고 `install`과 층이 다름이 어휘로 드러난다.
+32. **`add`/`drop`을 `attach`/`detach`로 개명한다**(2026-07-17, 4차). `add`가 `install`과 헷갈렸다(사용자 지적). 셋은 층이 다르다 — `install`(이 컴퓨터로 가져옴) / `attach`(이 워크트리에만 임시로) / `preset`(프리셋 통째로). `attach`는 loadout 은유(총기 부착물)에 맞고 `install`과 층이 다름이 어휘로 드러난다.
 33. **`doctor`에 `--fix`를 둔다**(2026-07-17, 4차). `adopt`의 일괄 수습 역할을 흡수한다. 새 동사가 아니라 플래그라 `doctor` 출력에서 바로 보인다 — 발견 가능성이 오히려 낫다.
 
 30. **오탐 방어는 description의 TRIGGER/SKIP이 전담한다**(2026-07-17, 3차). frontmatter 차단(`disable-model-invocation`)은 슬래시를 죽이므로 못 쓰고(§3.10), 설정 차단(`skillOverrides`)은 **플러그인 스킬에 아예 적용되지 않는다**(§3.12 — 코드가 `source==="plugin"`을 하드 배제. 마켓플레이스 설치본으로 실측). **남는 수단이 description 하나뿐이며, 이건 선택이 아니라 유일한 선택지다.** 따라서 **`claude plugin eval`이 필수**가 된다 — 이 방어를 검증할 유일한 도구다(§5.4.2).
@@ -1528,7 +1541,7 @@ claude plugin enable loadout@skills-dir --scope project
 
 ```
 리스팅에 나타남:  loadout          ← 루트. disable 없음. description 전문이 그대로 실림
-리스팅에 없음:    loadout:apply    ← disable-model-invocation: true
+리스팅에 없음:    loadout:preset    ← disable-model-invocation: true
 ```
 
 **오탐 경로 ①(모델이 listing에서 스킬을 본다)이 실제로 차단된다.** 이것이 §5.7 전체와 §17.3(이름을 비틀지 않기로 한 결정)이 딛고 선 가정이었다.
@@ -1542,10 +1555,10 @@ claude plugin enable loadout@skills-dir --scope project
 **`/name`은 살아있지 않다.** 사용자가 편집기에서 확인했다.
 
 ```
-/loadout:apply  →  Unknown command: /loadout:apply
+/loadout:preset  →  Unknown command: /loadout:preset
 ```
 
-자동완성에도 뜨지 않았다. `/load`만 쳐도 `reload-skills`가 뜨는 것으로 보아 자동완성은 부분 문자열 매칭인데, `loadout:apply`는 `load`를 포함하고도 안 떴다 — **목록에 아예 없다는 뜻이다.**
+자동완성에도 뜨지 않았다. `/load`만 쳐도 `reload-skills`가 뜨는 것으로 보아 자동완성은 부분 문자열 매칭인데, `loadout:preset`는 `load`를 포함하고도 안 떴다 — **목록에 아예 없다는 뜻이다.**
 
 **이것이 §5.6·§5.7·§17.3·결정 16을 한꺼번에 뒤집었다.** `disable-model-invocation`을 걸면 하위 스킬은 모델도 못 부르고 사용자도 못 부른다. 상세한 메커니즘과 후속 실측(command 컴포넌트 포함)은 **§3.10**에 있다.
 
@@ -1553,7 +1566,7 @@ claude plugin enable loadout@skills-dir --scope project
 
 ```
 /loadout  →  자동완성에 둘 다 뜸:   loadout
-                                     apply  (loadout:apply)   ← description 툴팁까지 표시됨
+                                     apply  (loadout:preset)   ← description 툴팁까지 표시됨
 ```
 
 **즉 현재 구조가 의도대로 작동한다.** `disable-model-invocation` 없이 하위 스킬을 두면 `/loadout:` 자동완성이 나오고, 그 대가로 오탐 표면과 토큰을 낸다(§5.6). **§14.1의 양쪽 절반이 모두 답해졌고, 결론은 처음 판과 정반대다.**
@@ -1577,13 +1590,13 @@ claude plugin enable loadout@skills-dir --scope project
 
 | | 하위 스킬 | command |
 |---|---|---|
-| `/loadout:apply backend` | Skill 도구 호출 → SKILL.md 로드 → 모델이 읽고 행동 | **본문이 인라인 확장** → 모델이 그대로 실행 |
+| `/loadout:preset backend` | Skill 도구 호출 → SKILL.md 로드 → 모델이 읽고 행동 | **본문이 인라인 확장** → 모델이 그대로 실행 |
 | on-invoke | ~350 | ~60 |
 | 인자 | 모델이 자연어에서 파싱 | **`$1`·`$ARGUMENTS` 네이티브** |
 | 인라인 셸 | — | **`!` 지원** (바이너리 문자열 확인) |
 | always-on | description 길이에 비례 (양쪽 동일) | 동일 |
 
-**command 쪽이 §5.5의 3층 모델에 더 맞아 보인다.** 하위 명령은 "사용자가 이미 의도를 안다"는 경로라 모델의 판정이 필요 없고, `bin/loadout apply $1`로 직행하면 된다. 판정이 필요한 자연어는 어차피 루트 스킬이 받는다.
+**command 쪽이 §5.5의 3층 모델에 더 맞아 보인다.** 하위 명령은 "사용자가 이미 의도를 안다"는 경로라 모델의 판정이 필요 없고, `bin/loadout preset $1`로 직행하면 된다. 판정이 필요한 자연어는 어차피 루트 스킬이 받는다.
 
 **그러나 확인 안 된 것이 있다.** ① `$1`이 실제로 넘어가는지 ② `!` 인라인 실행의 출력이 모델에게 어떻게 보이는지 ③ command도 `eval`로 검증되는지 ④ command의 description에 1536자를 넣을 수 있는지(방어 예산). **§8.6대로 `commands/`의 표준을 먼저 훑고 결정한다.**
 
@@ -1596,7 +1609,7 @@ claude plugin enable loadout@skills-dir --scope project
 | 대안 | 폐기 이유 |
 |---|---|
 | **`settings.local.json` (개정판 B′안)** | local이 저장소 전역이라 워크트리 격리가 0 (§2.1) |
-| **업무별 clone (clone-per-loadout)** | 기술적으로는 완전히 작동함(실측 확인: clone마다 다른 로드아웃, 그 안의 워크트리들이 자동 상속, 팀 `settings.json` 정상 추적). 그러나 **로컬 메인이 5개가 되어 병합·동기화 부담이 큼.** 저장소 하나 + `skip-worktree`가 같은 목적을 달성 |
+| **업무별 clone (clone-per-loadout)** | 기술적으로는 완전히 작동함(실측 확인: clone마다 다른 프리셋, 그 안의 워크트리들이 자동 상속, 팀 `settings.json` 정상 추적). 그러나 **로컬 메인이 5개가 되어 병합·동기화 부담이 큼.** 저장소 하나 + `skip-worktree`가 같은 목적을 달성 |
 | **A안 (로드아웃 매니저: 별도 패키지·매니페스트·상태 파일·버전 폴백)** | 과함. 버전 고정+폴백, 플러그인으로 못 싸는 파일 배포, 여러 소스 합성이 실제로 걸릴 때만 정당화됨 |
 | **자동 감지 훅 (`UserPromptSubmit`으로 첫 프롬프트에서 로드아웃 추론)** | 매 메시지 실행, 오탐, 숨은 자동화, 추적 곤란. 데스크톱은 워크트리 이름을 무작위로 지어 이름 추론도 불가 |
 | ~~**`/loadout install`, `market add/remove`, `uninstall`**~~ | **★ 폐기 취소(2026-07-17, 4차) — `install`/`uninstall`을 되살린다.** 폐기 근거는 "UI가 압도적으로 편해서 아무도 안 씀"이었는데, **UI는 이 설계가 요구하는 상태(설치 + 유저 스코프 OFF)를 만들 수 없다**(§3.13 실측: 설치가 곧 활성화). **옳은 일을 못 하는 길은 편한 게 아니라 틀린 것이다.** 그리고 "UI를 못 이긴다"에서 "`install`이 쓸모없다"로 간 것이 비약이었다 — 둘은 배타적이지 않다(§7.4). `market add/remove`는 여전히 폐기 — `install`이 GitHub 링크를 받아 내부에서 처리한다 |
@@ -1608,7 +1621,7 @@ claude plugin enable loadout@skills-dir --scope project
 | **훅을 유저 `settings.json`에 등록** | 좀비 훅 위험. 이 프로젝트에서 직접 목격 (§9.4) |
 | **`.gitignore`에 로드아웃 파일 추가** | 커밋되는 파일이라 팀에 PR을 올려야 함. `.git/info/exclude`가 맞다 |
 | **전역 gitignore (`core.excludesFile`)** | 가능하지만, 나중에 어떤 팀 저장소에서 그 파일을 일부러 공유하려 할 때 예상 못한 곳에서 걸림 |
-| **`CLAUDE_PLUGIN_DATA`에 `loadouts.json` 저장** | 네이티브 관례지만 마켓플레이스가 바뀌면 데이터가 고아가 됨. 사용자 환경에 이미 3건(`superpowers-inline` vs `superpowers-claude-plugins-official` 등). 사용자 자산에는 부적합 (§5.1) |
+| **`CLAUDE_PLUGIN_DATA`에 `presets.json` 저장** | 네이티브 관례지만 마켓플레이스가 바뀌면 데이터가 고아가 됨. 사용자 환경에 이미 3건(`superpowers-inline` vs `superpowers-claude-plugins-official` 등). 사용자 자산에는 부적합 (§5.1) |
 | **스킬 이름을 오탐 회피용으로 비틀기** (`save`→`freeze-loadout` 등) | **근거가 2026-07-17 3차에 바뀌었으나 결론은 유지.** 이전 근거("`disable-model-invocation`이 listing에서 빼므로 불필요")는 죽었다 — 이제 하위도 listing에 실린다. 그래도 비틀지 않는 이유는 **매칭 대상이 이름이 아니라 description**이기 때문이다(§3.5 실측: *"this string is what Claude matches the user's request against"*). `save`라는 이름 때문에 오탐이 나는 게 아니라 description이 넓어서 난다. 게다가 **자동완성은 이름 기반**이라 짧고 자연스러운 이름이 오히려 유리하다 (§17.3) |
 | **하위 스킬을 8개로 줄이기** | **근거가 바뀌었고 재검토 대상이다.** 이전 근거(`disable-model-invocation`이 해결)는 죽었다. 이제 12개 각각이 실제 오탐 표면이자 ~190 토큰이므로 **개수를 줄이는 것이 방어이자 절감이다.** 그래도 12개를 유지하는 이유는 발견 가능성(§5.6)이지만, **이건 공짜가 아니라 지불한 값이다.** eval에서 특정 스킬이 반복 오탐하면 그 스킬부터 접는다 |
 | ~~**description에 TRIGGER/SKIP 방어 문단**(하위 스킬용)이 불필요~~ | **★ 폐기 취소(2026-07-17, 3차) — 이제 필수다.** 폐기 근거였던 `disable-model-invocation`이 슬래시까지 죽여 못 쓰게 됐고(§3.10), `skillOverrides`는 사용자 설정이라 플러그인이 자기에게 못 건다. **description이 유일하게 남은 방어 수단이다**(결정 30). 루트·하위 13개 전부에 필요하다 |
@@ -1633,7 +1646,7 @@ claude plugin enable loadout@skills-dir --scope project
 - **`_loadout` 커스텀 키**: 현재 버전은 무시하지만 보장된 계약이 아니다. Claude Code가 스키마 검증을 엄격하게 바꾸면 거부될 수 있다. 그 경우 상태를 `.claude/loadout.json` 별도 파일로 옮기고 똑같이 숨기면 된다 — 구조는 그대로고 저장 위치만 바뀐다.
 - **~~`skills-dir` 플러그인 개발 마찰~~ — 2026-07-17 해소(스킬 한정)**: 스킬 추가·수정은 **즉시 반영된다**(§5.3.2 정정). 이 리스크의 근거였던 "It will auto-load next session"은 **CLI가 출력하는 안내 문구였지 실측이 아니었다.** 다만 MCP는 여전히 재시작이 필요하고(§2.3) 훅은 미확인(§14.2 4번)이라, 그 둘을 만지는 동안에는 마찰이 남는다.
 - **`$schema` URL이 404다**(§3.9): `plugin.json`에 스캐폴드 표준대로 넣어뒀지만 실제로는 아무 값이 없다. 에디터 자동완성이 안 되고, 나중에 호스팅되면 저절로 작동한다. 무해하되 **그 URL을 근거로 스키마를 확인하려 들지 마라** — 바이너리의 Zod 정의가 유일한 진실이다.
-- **A1(조용한 증발)**: 팀이 `settings.json`을 처음 도입하는 그 한 번은 훅이 사후에 잡을 뿐, 사전 방지는 불가능하다. 데이터 손실은 없다(`apply` 한 번으로 복구).
+- **A1(조용한 증발)**: 팀이 `settings.json`을 처음 도입하는 그 한 번은 훅이 사후에 잡을 뿐, 사전 방지는 불가능하다. 데이터 손실은 없다(`preset` 한 번으로 복구).
 - **~~개발판·배포판 공존 (미확인)~~ — 2026-07-17 4차에 실측됨. 실재한다**: `loadout@skills-dir`(심볼릭 링크)와 `loadout@terryhong97`(설치본)를 공존시키자 **설치본이 켜진 디렉터리에서 개발판이 자동으로 `enabled=false`가 됐다.** 이름이 같으면 하나가 진다. **§5.4의 "릴리스 검증 시 링크를 걷어내라"가 옳았고, 이제 권고가 아니라 필수다.** 찾으려던 것이 아니라 설치 스코프를 실험하다 저절로 드러났다(§3.13).
 - **~~버전 세 곳 중 한 곳이 사각지대~~ — 2026-07-17 3차에 소멸**: `metadata.version`을 안 쓰기로 하여(결정 28) version이 2곳으로 줄었고, `tag`와 `validate`가 **둘 다** 대조한다(§3.9). 사각지대가 0이다. **이 리스크는 세 판에 걸쳐 논의됐는데, 해소한 것은 방어책이 아니라 구조 수정이었다** — 1:1 전제를 버리니 그 필드를 쓸 이유가 사라졌다. 기록으로 남긴다: **"이 문제를 어떻게 막지"를 두 판 동안 물었고, 정답은 "왜 이 문제가 있지"였다.**
 - **★ 오탐 방어가 description 하나에 걸려 있다**(2026-07-17 3차 신설): frontmatter 차단은 슬래시를 죽이고(§3.10), 설정 차단은 플러그인이 자기에게 못 건다. **남은 방어가 description 뿐인데, 그것은 확률적이다** — 모델 매칭이라 100%가 없다. 그리고 오탐의 대가가 크다(BLOCKING REQUIREMENT — 매칭되면 다른 응답보다 **먼저** 강제 호출). 스킬 13개 × 사용자 표현 다양성이 표면이다. **`claude plugin eval`이 유일한 계측 수단이라 CI 이전에라도 손으로 돌려야 한다**(§5.4.2). 실패가 잦은 스킬은 접는 것이 답이다(§15).
@@ -1643,9 +1656,9 @@ claude plugin enable loadout@skills-dir --scope project
 
 ---
 
-## 17. 네이밍 (2026-07-17 확정)
+## 17. 네이밍 (2026-07-17 확정, 4차 개정)
 
-**단일 어휘 `loadout`으로 통일한다.**
+**도구는 `loadout`, 저장된 항목은 `preset`이다.** ~~단일 어휘 `loadout`으로 통일한다~~는 4차에 폐기 — 둘은 애초에 다른 개념이었다(§17.2).
 
 ```
 GitHub 저장소  TerryHong97/claude-plugins             ~/projects/claude-plugins/
@@ -1653,14 +1666,14 @@ GitHub 저장소  TerryHong97/claude-plugins             ~/projects/claude-plugi
 플러그인       loadout                    plugins/loadout/.claude-plugin/plugin.json 의 "name"
                → 최종 ID: loadout@terryhong97
 런타임 링크    ~/.claude/skills/loadout → ~/projects/claude-plugins/plugins/loadout
-정의 파일      loadouts.json              ~/.claude/loadout/loadouts.json
+정의 파일      presets.json              ~/.claude/loadout/presets.json
 액션 13개      loadout:install, loadout:uninstall,                    ← 가져오기 (★ 4차 신설)
-               loadout:apply, loadout:sync, loadout:status, loadout:doctor,
+               loadout:preset, loadout:sync, loadout:status, loadout:doctor,
                loadout:attach, loadout:detach,                        ← 임시 부착 (★ 4차 개명)
                loadout:save,
                loadout:list, loadout:new, loadout:edit, loadout:delete
                ~~loadout:adopt~~                                       ← ★ 4차 폐기 (§7.4)
-항목           "backend 로드아웃"
+항목           "backend 프리셋"
 메타데이터     _loadout                   (워크트리 settings.json 안. _ignore 는 두지 않음)
 ```
 
@@ -1696,18 +1709,59 @@ attach    이미 설치된 것을 이 워크트리에만 임시로 켠다       
 apply     프리셋을 이 워크트리에 통째로 건다                      워크트리별. 프리셋 '안'
 ```
 
-**`add`는 셋 중 어느 것이든 될 수 있는 단어였다.** `attach`는 아니다 — 부착물은 **본체가 이미 있어야** 붙일 수 있으므로 `install`과의 선후가 어휘에 박혀 있고, **뗄 것을 전제**하므로 임시성도 담긴다. 그리고 `apply`(세트 전체)와 `attach`(낱개 하나)의 크기 차이도 드러난다.
+**`add`는 셋 중 어느 것이든 될 수 있는 단어였다.** `attach`는 아니다 — 부착물은 **본체가 이미 있어야** 붙일 수 있으므로 `install`과의 선후가 어휘에 박혀 있고, **뗄 것을 전제**하므로 임시성도 담긴다. 그리고 `preset`(세트 전체)와 `attach`(낱개 하나)의 크기 차이도 드러난다.
 
 **폐기한 후보:** `on`/`off`(임시성이 안 드러나고 너무 일반적), `borrow`/`return`(임시성은 가장 강하나 loadout 은유 밖 — 빌려주는 주체가 없다), `try`/`drop`(비대칭이고 `try`에 "되돌린다"는 뜻이 없다).
 - **비용:** 게임 용어라 공개 시 README 한 줄의 설명이 필요하다. 감수한다.
 
-### 17.2 왜 도구와 항목의 이름을 분리하지 않았나
+### 17.2 도구와 항목을 가른다 — `loadout` ≠ `preset` (2026-07-17, 4차 반전)
 
-`loadout`이 도구 이름이자 항목 이름이라 `~/.claude/loadout/loadouts.json`("loadout의 loadouts")이 어색해 보인다. 항목을 `kit`/`set`/`rig`로 분리하는 안을 검토했으나 폐기했다.
+**두 개념이다. 이전 판이 하나로 합쳤고 틀렸다.**
 
-**이유:** 어색함은 파일 경로 한 곳에서만 나타나고 사용자는 그걸 거의 안 본다(보는 것은 `/loadout backend`). 반면 이름을 분리하면 문서·명령·대화에서 "로드아웃"과 "킷"을 매번 구분해 써야 하는 인지 비용이 계속 발생한다. **단어 하나를 아끼는 것보다 개념 하나를 아끼는 게 낫다.**
+```
+preset    저장된 이름 붙은 정의            "backend 프리셋"       ← presets.json 안의 항목
+extra     프리셋 밖에서 attach 한 낱개      "vercel 을 붙여뒀다"
+loadout   이 워크트리에 실제로 걸린 구성    = preset + extra      ← 도구 이름이기도 하다
+```
 
-`loadouts.json`이 개정판까지 `presets.json`으로 남아 있던 것은 이 압력 때문이었다 — 항목을 부를 다른 단어가 필요했던 것이다. 개정2판은 그 압력을 받아들이지 않고 개념을 하나로 유지한다.
+**설계 자신의 자료구조가 증거다.**
+
+```json
+"_loadout": { "preset": "backend", "extra": ["vercel@claude-plugins-official"] }
+```
+
+**로드아웃이 프리셋을 담고 있다.** 같은 것일 수 없다. `save`의 출처 4갈래 분해(팀/`_always`/**프리셋**/extra)도 넷을 나란히 놓고, §7.3은 "`extra`가 버려지는 시점"을 프리셋과 따로 다룬다.
+
+> **정정 기록(2026-07-17, 4차) — 없는 개념을 아꼈다:** 이 절의 이전 판은 항목을 `kit`/`set`/`rig`로 분리하는 안을 검토하고 폐기하며 이렇게 적었다 — **"단어 하나를 아끼는 것보다 개념 하나를 아끼는 게 낫다."** 원칙은 옳지만 **개념이 애초에 하나가 아니었다.** 아낄 것이 없었다. 합친 결과는 절약이 아니라 **`_loadout.preset`이라는, 자기 안에 자기가 아닌 것을 담은 필드**였다.
+>
+> **셋이 신호였고 셋 다 놓쳤다.**
+>
+> **① 개명이 끝까지 못 갔다.** `presets.json` → `presets.json`은 바꿨는데 **`_loadout.preset` 필드와 `onConflict=preset`은 그대로 뒀다.** 그 자리에서는 `preset`이 아니면 말이 안 되기 때문이다. **개명이 저항하는 자리가 개념의 경계였다.**
+>
+> **② 예측을 했고 정확히 반대로 나왔다.** 이전 판은 *"어색함은 파일 경로 한 곳에서만 나타나고 **사용자는 그걸 거의 안 본다**(보는 것은 `/loadout backend`)"*라고 적었다. 4차 대화에서 **사용자는 항목을 "프리셋"이라 열 번 넘게 불렀고, "로드아웃"이라 부른 적이 한 번도 없다.** 저장된 정의를 가리킬 일이 드물다는 예측이 틀렸다 — 그것이야말로 사용자가 하루 종일 말하는 대상이었다.
+>
+> **③ 어색함을 스스로 지적하고 넘겼다.** 이전 판이 첫 문장에 `~/.claude/loadout/presets.json`("loadout의 loadouts")이 어색하다고 적어놓고 "사용자는 안 보니까 괜찮다"고 해명했다. **§8.8이 기록한 그 패턴이다 — 이름이 어색하면 취향이 아니라 구조 오류의 증상.** `~/projects/plugins/loadout`(반증 8)에 이어 **같은 교훈이 세 번째로 걸렸다.**
+>
+> **가른 결과 그 어색함이 사라진다:** `~/.claude/loadout/presets.json` — loadout이라는 도구가 preset들을 갖는다. 자연스럽다.
+
+**그래서 액션들이 각자 무엇을 만지는지가 이름에서 드러난다.**
+
+| 만지는 것 | 액션 |
+|---|---|
+| **preset** (저장된 정의) | `preset <이름>` · `list` · `new` · `edit` · `delete` |
+| **extra** | `attach` · `detach` |
+| 현재 **loadout** → 새 **preset** | `save <이름>` |
+| 현재 **loadout** (preset + extra) | `status` |
+
+### 17.2.1 왜 `preset`가 아니라 `preset`인가
+
+`/loadout:preset backend`는 **`_loadout.preset` 필드를 `backend`로 세팅하는 것**이고, 이름이 그걸 그대로 말한다. 사용자가 이 이름을 제안하며 읽은 방식이 정확히 그것이다 — *"백엔드 프리셋으로 해줘"*.
+
+**명사-세터 선례가 있다:** `rustup default stable`, `rbenv local 3.2`. 둘 다 명사가 "무엇을 세팅하는지"를 말하고 인자가 값이다.
+
+**폐기한 대안 `use`**(`/loadout:use backend` — `nvm use 18`, `kubectl config use-context` 선례): 동사라 13개 중 일관되지만 **"무엇을" 쓰는지 말하지 않는다.** `preset`은 말한다.
+
+**감수한 단점 둘:** ① 13개 중 유일한 명사다. ② 인자 없이 `/loadout:preset`만 치면 "프리셋 보여줘"로 읽힐 여지가 있다(그건 `status`의 일이다) — 엔진이 인자 없는 호출을 거부하고 `status`를 안내한다.
 
 ### 17.3 왜 스킬 이름을 비틀지 않았나 — 근거가 바뀌었고 결론은 살았다
 

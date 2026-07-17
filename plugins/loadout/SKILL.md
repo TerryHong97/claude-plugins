@@ -1,14 +1,14 @@
 ---
 name: loadout
 description: >-
-  Per-worktree plugin loadouts — named sets of Claude Code plugins enabled only in the
-  current git worktree, plus installing plugins so they can join one. TRIGGER when the
-  user names or asks about a loadout ("switch this worktree to backend", "what's enabled
-  in here?", "why is this plugin on?"), says the word "loadout", or wants a Claude Code
-  plugin installed or removed ("install this plugin", with or without a GitHub link) —
-  installing through this skill also disables the plugin at user scope, which the native
-  UI does not do. SKIP — this overrides every trigger — when the words refer to the user's
-  own code rather than to plugins: applying a patch or migration, saving a file, adding a
+  Per-worktree plugin loadouts — presets of Claude Code plugins enabled only in the current
+  git worktree, plus installing plugins so they can join one. TRIGGER when the user names or
+  asks about a preset or loadout ("switch this worktree to backend", "what's enabled in
+  here?", "why is this plugin on?"), says the word "loadout" or "preset", or wants a Claude
+  Code plugin installed or removed ("install this plugin", with or without a GitHub link) —
+  installing through this skill also disables the plugin at user scope, which the native UI
+  does not do. SKIP — this overrides every trigger — when the words refer to the user's own
+  code rather than to plugins: applying a patch or migration, saving a file, adding a
   dependency, installing npm/pip packages, or a "backend"/"frontend" that means their
   codebase. This skill only changes which Claude Code plugins are enabled; it never edits
   code.
@@ -16,9 +16,19 @@ description: >-
 
 # loadout
 
-A loadout is a named set of plugins for one kind of work. Applying one enables exactly
-those plugins **in the current git worktree only** — other worktrees of the same
+A **preset** is a named set of plugins for one kind of work. Putting one on a worktree
+enables exactly those plugins **there and nowhere else** — other worktrees of the same
 repository are untouched.
+
+A **loadout** is what a worktree actually has on: its preset, plus anything attached to it
+on the side.
+
+```
+preset backend  =  feature-dev, vercel, supabase     saved definition, worktree-agnostic
+     + extra    =  frontend-design                   attached here only
+─────────────────────────────────────────────────
+this worktree's loadout = all four
+```
 
 > **Status: skeleton.** `bin/loadout` is not implemented yet. See `docs/loadout/DESIGN.md`.
 
@@ -37,39 +47,41 @@ verbatim rather than working around it.
 
 ## Intents
 
-Three layers, and they are easy to confuse. Keep them straight before routing:
+Three of these operate at different layers and are easy to confuse. Keep them straight
+before routing:
 
 | | | |
 |---|---|---|
 | `install` | brings a plugin **onto this machine** | once, ever |
-| `attach` | turns an installed plugin on **in this worktree only** | outside the loadout |
-| `apply` | puts a whole **loadout** on this worktree | the loadout itself |
+| `attach` | turns an installed plugin on **in this worktree only** | outside the preset |
+| `preset` | puts a whole **preset** on this worktree | the preset itself |
 
 | Intent | Meaning |
 |---|---|
-| `install <github-url>` | Install a plugin **and disable it at user scope**, making it a loadout candidate. Idempotent. |
-| `uninstall <plugin@marketplace>` | Remove a plugin and clean up references to it in loadout definitions. |
-| `apply <name>` | Apply a loadout to this worktree. Also how you switch. |
+| `install <github-url>` | Install a plugin **and disable it at user scope**, making it a preset candidate. Idempotent — if it is already installed, this only fixes scope. |
+| `uninstall <plugin@marketplace>` | Remove a plugin and clean up references to it in presets. Takes a plugin id, never a URL. **Confirm first** — it drops the plugin's data directory. |
+| `preset <name>` | Put a preset on this worktree. Also how you switch — it resets to the team baseline first. |
 | `sync` | Pull the team's changes into this worktree, keeping the loadout. |
 | `status` | What is enabled here, and where each plugin came from. |
-| `doctor [--fix]` | Check for typos, zombie ids, and settings that defeat loadouts. `--fix` repairs drift. |
+| `doctor [--fix]` | Find typos, zombie ids, and settings that defeat loadouts. `--fix` repairs drift. |
 | `attach <plugin@marketplace>` | Turn one installed plugin on in this worktree only. |
 | `detach <plugin@marketplace>` | Undo an `attach`. |
-| `save <name>` | Save the current state as a new loadout. |
-| `list` | List defined loadouts. |
-| `new <name> [--from=<name>]` | Define a new loadout. |
-| `edit <name>` | Edit a loadout. |
-| `delete <name>` | Delete a loadout. **Confirm with the user first.** |
+| `save <name>` | Save this worktree's current loadout as a new preset. |
+| `list` | List defined presets. |
+| `new <name> [--from=<name>]` | Define a new preset. |
+| `edit <name>` | Edit a preset. |
+| `delete <name>` | Delete a preset. **Confirm first.** |
 
-Deterministic intents also have their own slash command (`/loadout:status`, `/loadout:apply`,
-…) that runs the engine directly. The rest are reached through this skill.
+Deterministic intents also have their own slash command (`/loadout:status`,
+`/loadout:preset`, …) that runs the engine directly. `new`, `edit` and `delete` need a
+conversation, so they are reached only through this skill.
 
 ## Rules
 
 - **Never disable `loadout` itself.** The engine enforces this, but do not construct a
   call that tries.
-- **`delete` requires explicit confirmation.** Everything else runs directly.
-- **Report what got turned off.** When a loadout excludes something the team had enabled,
+- **`delete` and `uninstall` require explicit confirmation.** Everything else runs directly.
+- **Report what got turned off.** When a preset excludes something the team had enabled,
   say so — do not let it happen silently.
 - **Mention restarts only when the engine says so.** Skills apply immediately; MCP servers
   need a session restart.
