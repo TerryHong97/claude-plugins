@@ -2,12 +2,16 @@
 name: loadout
 description: >-
   Per-worktree plugin loadouts — named sets of Claude Code plugins enabled only in the
-  current git worktree. TRIGGER when the user names or asks about a loadout ("switch this
-  worktree to backend", "apply the frontend loadout", "what's enabled in here?", "why is
-  this plugin on?"), or says the word "loadout". SKIP — this overrides every trigger —
-  when the request is about installing, uninstalling, or browsing plugins (the native UI
-  owns that), or when words like "backend", "frontend", "save", or "add" refer to the
-  user's own code rather than to a loadout.
+  current git worktree, plus installing plugins so they can join one. TRIGGER when the
+  user names or asks about a loadout ("switch this worktree to backend", "what's enabled
+  in here?", "why is this plugin on?"), says the word "loadout", or wants a Claude Code
+  plugin installed or removed ("install this plugin", with or without a GitHub link) —
+  installing through this skill also disables the plugin at user scope, which the native
+  UI does not do. SKIP — this overrides every trigger — when the words refer to the user's
+  own code rather than to plugins: applying a patch or migration, saving a file, adding a
+  dependency, installing npm/pip packages, or a "backend"/"frontend" that means their
+  codebase. This skill only changes which Claude Code plugins are enabled; it never edits
+  code.
 ---
 
 # loadout
