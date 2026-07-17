@@ -410,24 +410,45 @@ hooks-handlers/on-session-start.ts   ← 핸들러 (별도 디렉터리)
 
 **1번이 결정적이다.** 바이너리 문자열은 `user-invocable only (disable-model-invocation) ... workers cannot invoke it via the [Skill] tool`이라 적어 **`/name`은 남는다고 읽혔다.** 실측에서 슬래시까지 죽었다.
 
-#### 왜 그런가 — 메커니즘 하나
+#### 왜 그런가 — 스킬의 슬래시는 모델을 경유한다
 
-**슬래시 파서는 별도 레지스트리를 갖지 않는다. 모델의 스킬 리스팅을 그대로 읽는다.** 하니스의 지시문이 이를 직접 말한다 — **"Only use skills listed in the user-invocable skills section"**. 그래서 리스팅에서 빠지면 파서도 그 이름을 모르고, `Unknown command`가 난다.
+**스킬의 `/name`은 파서가 처리하지 않는다. 모델이 처리한다.** 하니스 지시문이 이를 직접 말한다 — **"When the user types `/<skill-name>`, invoke it via Skill. Only use skills listed in the user-invocable skills section"**. 즉 사용자가 친 `/loadout:apply`는 모델에게 전달되고, 모델이 Skill 도구로 부른다. 리스팅에 없으면 모델이 그 이름을 모르므로 `Unknown command`가 난다.
 
 ```
-리스팅에 있다  ─┬─→ 모델이 본다   → description 매칭 → 강제 호출 (오탐 표면)
-                └─→ 슬래시가 안다 → /name 자동완성·실행 (사용자 편의)
+리스팅에 있다  ─┬─→ 모델이 자발적으로 본다 → description 매칭 → 강제 호출 (오탐 표면)
+                └─→ 사용자가 /name 을 친다  → 모델이 Skill 로 호출 (사용자 편의)
+                     ★ 둘 다 같은 리스팅을 지나간다
 
 리스팅에서 뺀다 ─→ 둘 다 사라진다   ← disable-model-invocation 이 하는 일
 ```
 
-**즉 `disable-model-invocation`은 "모델 호출을 끈다"가 아니라 "리스팅에서 뺀다"이다.** 이름이 동작을 오도한다.
+**즉 `disable-model-invocation`은 "모델 호출을 끈다"가 아니라 "리스팅에서 뺀다"이다.** 그런데 스킬의 슬래시도 모델 호출이므로 같이 죽는다. **이름이 동작을 오도한다.**
 
-**따라서 이것이 이 시스템의 법칙이다:**
+**따라서 플러그인에게는 이것이 법칙이다:**
 
 > **슬래시가 살아있다 ⟺ 리스팅에 실린다 ⟺ 오탐 표면이 생긴다.**
 >
-> 셋은 같은 것의 세 얼굴이다. **둘만 고르는 조합은 존재하지 않는다.**
+> 셋은 같은 것의 세 얼굴이고, **플러그인이 쓸 수 있는 수단으로는 둘만 고를 수 없다.**
+
+#### 단, 시스템 자체는 이 셋을 분리할 수 있다 — 플러그인이 그 레버를 못 잡을 뿐이다
+
+**"타이핑은 되지만 모델에게는 숨김"이라는 상태가 네이티브에 실재한다.** 위 법칙을 "시스템이 원리적으로 못 한다"로 읽으면 틀린다. 근거 둘:
+
+```
+disableBundledSkills 정의:
+  "built-in slash commands stay typable but are hidden from the model"   ← 그 상태가 있다
+
+skillOverrides 정의:
+  "name-only"            description 없이 이름만 나열
+  "user-invocable-only"  hides it from the model but keeps /name         ← 정확히 그 상태
+  "off"                  hides it from both                              ← disable-model-invocation 과 같음
+```
+
+**그러나 그 레버는 플러그인이 못 잡는다. 두 겹으로 막혀 있다**(§3.12 실측).
+
+> **정정 기록(2026-07-17, 3차 후속) — 법칙을 과일반화했다:** 이 절의 첫 판은 "슬래시 파서는 별도 레지스트리를 갖지 않는다"고 **메커니즘 수준의 단정**을 적었다. **실측 하나(`disable-model-invocation`)에서 시스템 전체의 성질을 추론한 것이고, 근거가 없었다.** `skillOverrides`의 enum이 세 상태를 갖고 `disableBundledSkills`가 "typable but hidden"을 명시하는 것을 보면 **분리는 가능하다.** 사실인 것은 "플러그인이 쓸 수 있는 수단에는 그 상태가 없다"이지 "그 상태가 없다"가 아니다.
+>
+> **이것이 일곱 번째 반증과 정확히 같은 실수다** — 실측 하나를 딛고 그 너머로 한 걸음 더 갔다. 반증을 기록하는 문단 자체가 같은 함정에 빠졌다. **실측이 답하는 범위를 넘지 마라.**
 
 #### 세 번째 컴포넌트 — `commands/`
 
@@ -497,6 +518,43 @@ hooks-handlers/on-session-start.ts   ← 핸들러 (별도 디렉터리)
 #### 태그 접두사가 1:N의 증거다
 
 `claude plugin tag`가 만드는 것은 `v0.1.0`이 아니라 **`loadout--v0.1.0`**이다(§3.8). **이름 접두사가 붙는 이유가 저장소 하나에 플러그인이 여럿이기 때문이다.** 1:1이면 접두사가 필요 없다 — codex가 `v1.0.4`를 쓰는 이유다. **네이티브 도구의 태그 형식이 1:N을 전제하고 있었는데, 그 형식을 §3.8에서 실측해놓고도 구조가 1:N이라는 함의를 읽지 못했다.**
+
+### 3.12 `skillOverrides`는 플러그인 스킬에 적용되지 않는다 — 하드 배제 (2026-07-17 3차 후속)
+
+**§3.10의 법칙에 빠져나갈 구멍이 있는지 물었고, 없었다.** `skillOverrides: "user-invocable-only"`는 정의상 정확히 우리가 원하는 상태(`hides it from the model but keeps /name`)를 준다. 문제는 그것이 **사용자 설정**이라는 점인데, **플러그인이 설치 시 스크립트로 그 설정을 써주면 되지 않느냐**는 안이 제기됐다. 두 겹으로 막혀 있다.
+
+#### 1겹 — 코드가 플러그인 스킬을 명시적으로 배제한다
+
+```js
+function KOe(e){
+  if((e.type==="local-jsx"||e.type==="local") && D6g.has(e.name))
+    return zn().skillOverrides?.[e.name]==="off" ? "off" : "on";
+  if(e.type!=="prompt" || e.source==="plugin") return "on";          // ★ 여기서 끝
+  let r = zn().skillOverrides;
+  let n = r?.[e.name] ?? (e.unqualifiedName!=null ? r?.[e.unqualifiedName] : void 0) ?? "on";
+  ...
+}
+```
+
+**`e.source==="plugin"`이면 오버라이드를 조회조차 하지 않고 `"on"`을 반환한다.** 키 형식 문제가 아니다 — 아예 도달하지 않는다. (그 아래 줄이 `e.name`과 `e.unqualifiedName`을 **둘 다** 시도하므로, §14.2 3번이 걱정한 키 형식은 애초에 문제가 아니었다. 플러그인이 아닌 스킬에 한해서.)
+
+#### 2겹 — 실측이 코드와 일치한다
+
+| 대상 | source | `skillOverrides` | 결과 |
+|---|---|---|---|
+| `loadout` (루트, `~/.claude/skills/loadout/SKILL.md`) | 유저 스킬 | `{"loadout":"off"}` | **사라짐 ✔** |
+| `loadout:apply` (하위, 플러그인 스킬) | plugin | `{"apply":"off"}` + `{"loadout:apply":"off"}` | **그대로 ✗** |
+| `claude-md-management:claude-md-improver` (**마켓플레이스 설치본**) | plugin | 키 두 형식 모두 `"off"` | **그대로 ✗** |
+
+**세 번째 줄이 결정적이다.** 배포판 경로 그 자체 — 마켓플레이스에서 설치된 실제 플러그인 — 에서 가장 강한 값 `"off"`를 걸었는데 아무 일도 일어나지 않았다.
+
+#### 그래서 "설치 시 설정을 써주는 setup 스킬" 안은 성립하지 않는다
+
+**막힌 지점이 "누가 설정을 쓰느냐"가 아니라 "그 설정에 효과가 없다"이기 때문이다.** 스크립트를 어떻게 짜도, 사용자가 직접 손으로 써도 결과가 같다. **레버가 플러그인에게만 없는 게 아니라, 플러그인 스킬을 향해서는 아무에게도 없다.**
+
+> **이 절이 이전 판의 서술 하나를 정정한다.** 3차 대화에서 "`skillOverrides`는 배포판에는 못 쓰지만 저작자 개인 환경에는 쓸 수 있다"고 적었다. **절반만 맞다.** 개인 환경에서 먹히는 것은 **루트 스킬뿐이고, 그것도 심볼릭 링크로 띄운 개발판이 유저 스킬로도 잡히는 부작용 덕**이다(§5.3.4). 하위 스킬에는 개발판에서도 안 먹힌다. **배포하는 순간 루트마저 `source="plugin"`이 되어 전부 무력해진다** — 즉 개발 환경에서 검증한 것이 배포 후 그대로 무너지는 종류의 함정이다.
+
+**부수 확인:** 설치본의 **command**(`claude-md-management:revise-claude-md`)도 모델 리스팅에 실린다. §3.10의 프로브 결과가 남의 플러그인에서도 재현됐다.
 
 ---
 
@@ -923,7 +981,7 @@ details 가 말하는 것:   apply ~190       루트 SKILL.md (누락, 0)     co
 
 **`user-invocable only`가 "`/name`은 살아있다"로 읽혔다. 틀렸다** — §3.10의 실측 1번에서 `/loadout:apply`가 **`Unknown command`**로 죽었다. 리스팅에서 빠지면 슬래시 파서도 그 이름을 모른다. **`disable-model-invocation`을 걸면 하위 스킬은 모델도 못 부르고 사용자도 못 부르는, 아무도 열지 않는 마크다운 파일이 된다.**
 
-`skillOverrides` 대안(`user-invocable-only`)도 **배포판에는 못 쓴다** — 사용자 `settings.json`의 설정이라 플러그인이 자기에게 걸 수 없다. 개인 환경에서만 유효하다(§14.3).
+`skillOverrides` 대안(`user-invocable-only`)도 **못 쓴다.** 정의상으로는 정확히 우리가 원하는 상태를 주지만(`hides it from the model but keeps /name`), **코드가 플러그인 스킬을 하드 배제한다** — `source==="plugin"`이면 오버라이드를 조회조차 하지 않는다. 마켓플레이스 설치본으로 실측 확인했다(§3.12). **설치 시 그 설정을 써주는 스크립트를 두는 안도 같은 이유로 성립하지 않는다** — 막힌 곳이 "누가 쓰느냐"가 아니라 "효과가 없다"이기 때문이다.
 
 #### 현재 해법 — description의 TRIGGER/SKIP
 
@@ -1331,7 +1389,7 @@ claude plugin enable loadout@skills-dir --scope project
 27. **마켓플레이스 엔트리에 `relevance`를 쓰지 않는다**(2026-07-17). 추천 신호(`cli`/`hosts`/`filesRead`/`manifestDeps`/`cwd`)는 특정 스택을 겨냥하는 플러그인용인데, **loadout은 어느 저장소에서든 떠야 한다**(§5.1). 신호가 성립하지 않는다.
 28. **`metadata.version`을 쓰지 않는다**(2026-07-17, 3차). 1:N에서 "마켓플레이스 버전"은 의미가 없고, 참조 사례는 `metadata` 블록 자체가 없다(§3.11). 결과로 version이 2곳으로 줄고 **`tag`·`validate`가 둘 다 대조하므로 사각지대가 0이 된다**(§5.4.1). §16의 리스크 한 항목이 이걸로 사라졌다.
 29. **`README`·`LICENSE`는 플러그인마다 둔다. `CHANGELOG`도 플러그인 단위다. `docs/`는 저장소 루트에 둔다**(2026-07-17, 3차). 앞의 둘은 네이티브 표준이고(40/51, 39/51 — §3.11), `CHANGELOG`는 표준에 없지만(0/51) §1.1의 목표상 필요하며 플러그인 단위여야 1:N에서 의미가 성립한다. `docs/`를 플러그인 안에 넣으면 스캔된다(§5.3).
-30. **오탐 방어는 description의 TRIGGER/SKIP이 전담한다**(2026-07-17, 3차). frontmatter 차단(`disable-model-invocation`)은 슬래시를 죽이므로 못 쓰고, 설정 차단(`skillOverrides`)은 사용자 설정이라 플러그인이 자기에게 못 건다. **남는 수단이 description 하나뿐이다**(§5.7). 따라서 **`claude plugin eval`이 선택이 아니라 필수**가 된다 — 이 방어를 검증할 유일한 도구다(§5.4.2).
+30. **오탐 방어는 description의 TRIGGER/SKIP이 전담한다**(2026-07-17, 3차). frontmatter 차단(`disable-model-invocation`)은 슬래시를 죽이므로 못 쓰고(§3.10), 설정 차단(`skillOverrides`)은 **플러그인 스킬에 아예 적용되지 않는다**(§3.12 — 코드가 `source==="plugin"`을 하드 배제. 마켓플레이스 설치본으로 실측). **남는 수단이 description 하나뿐이며, 이건 선택이 아니라 유일한 선택지다.** 따라서 **`claude plugin eval`이 필수**가 된다 — 이 방어를 검증할 유일한 도구다(§5.4.2).
 
 ---
 
@@ -1366,6 +1424,15 @@ claude plugin enable loadout@skills-dir --scope project
 
 **이것이 §5.6·§5.7·§17.3·결정 16을 한꺼번에 뒤집었다.** `disable-model-invocation`을 걸면 하위 스킬은 모델도 못 부르고 사용자도 못 부른다. 상세한 메커니즘과 후속 실측(command 컴포넌트 포함)은 **§3.10**에 있다.
 
+**★ 그리고 제거 후 자동완성이 살아났다 — 이 절이 완전히 닫혔다.** 사용자가 편집기에서 확인했다(스크린샷).
+
+```
+/loadout  →  자동완성에 둘 다 뜸:   loadout
+                                     apply  (loadout:apply)   ← description 툴팁까지 표시됨
+```
+
+**즉 현재 구조가 의도대로 작동한다.** `disable-model-invocation` 없이 하위 스킬을 두면 `/loadout:` 자동완성이 나오고, 그 대가로 오탐 표면과 토큰을 낸다(§5.6). **§14.1의 양쪽 절반이 모두 답해졌고, 결론은 처음 판과 정반대다.**
+
 **이 절의 위쪽 절반(리스팅에서 빠진다)은 여전히 옳다.** 틀린 것은 "그러므로 슬래시는 남는다"는 **추론**이었다. 실측 절반 + 문서 표현 절반으로 결론을 만들었고, 실측한 절반이 옳았던 것이 나머지 절반의 신뢰도를 올려줬다(§5.6 정정 기록).
 
 > **주의 — 무효한 실험 기록:** 2026-07-17에 `skillOverrides`로 이걸 검증하려 했으나, **이름을 이미 아는 상태에서 명시적으로 Skill 호출**하여 스킬이 로드됐다. `user-invocable-only`는 listing 제어(소프트)이므로 이름을 알면 부를 수 있다. **반증이 아니라 잘못 설계된 실험이었다.** 진짜 검증은 "모델이 listing에서 못 보는가"이지 "강제로 못 부르는가"가 아니다.
@@ -1376,7 +1443,7 @@ claude plugin enable loadout@skills-dir --scope project
 
 1. **MCP 플러그인이 세션 재시작으로 실제 연결되는가.** "반영이 안 된다"까지는 확정했으나 "재시작하면 붙는다"는 미확인.
 2. `claude plugin disable --all --scope project`가 project 파일만 건드리는지. **옵션의 존재는 확인됨**(§3.9). 기준선 리셋을 `git checkout`으로 하면 불필요하다.
-3. `skillOverrides`의 키 형식 — `superpowers:executing-plans`(네임스페이스 포함)인지 `executing-plans`(SKILL.md의 `name:` 필드)인지 미확인. 설정 파싱은 통과했으나 반영 여부를 확인하지 못했다. **§14.1이 확인되어 이 대안의 필요성이 줄었다** — 슬래시 호출까지 죽는 경우에만 쓴다.
+3. ~~`skillOverrides`의 키 형식~~ — **★ 2026-07-17 3차 후속에 닫혔다. 질문 자체가 무의미했다.** 코드가 `e.name`과 `e.unqualifiedName`을 **둘 다** 조회하므로 키 형식은 애초에 문제가 아니었고, 그보다 앞서 **`e.source==="plugin"`이면 조회에 도달하지도 않는다**(§3.12). **플러그인 스킬에는 어떤 키로도 안 먹는다** — 마켓플레이스 설치본으로 실측 확인. 이 대안은 폐기다(§15).
 4. **훅과 MCP도 세션 재시작 없이 반영되는가.** 스킬은 즉시 반영됨이 확인됐다(§3.9). **command도 즉시 반영됐다**(§3.10 — 심고 지우는 것이 같은 세션에 반영). 그러나 §2.3에서 MCP는 "반영 안 됨"으로 실측됐으므로 **컴포넌트마다 다르다.** `hooks/`를 만들 때 저절로 드러난다 — 그때 §5.3.2를 확정한다.
 
 ### 14.3 하위 12개를 스킬로 둘 것인가 command로 둘 것인가 (★ 미결 — 사용자 결정 대기)
@@ -1428,7 +1495,8 @@ claude plugin enable loadout@skills-dir --scope project
 | **저장소 이름 `terry-plugins`** | `TerryHong97/`가 이미 앞에 붙어 소유자가 네임스페이스 노릇을 한다 → `TerryHong97/terry-plugins`는 이름이 두 번 나온다. 실제 사례가 전부 그렇게 안 한다: `anthropics/claude-plugins-official`, `42Crunch-AI/claude-plugins`, `adobe/skills`. **`claude-plugins`로 확정** |
 | **`metadata.version`** | 1:N에서 "마켓플레이스 버전"이 무의미하다. 참조 사례는 `metadata` 블록 자체가 없다(§3.11). 안 쓰니 §5.4.1의 사각지대가 0이 됐다 (결정 28) |
 | **`disable-model-invocation`으로 오탐 차단** | **걸면 슬래시까지 죽는다**(§3.10 실측 — `Unknown command`). 하위 스킬이 모델도 사용자도 못 여는 파일이 된다. 자동완성과 오탐 방어를 **동시에 가질 수 없다** — 리스팅에 실리는 것 하나가 둘 다를 만든다 |
-| **`skillOverrides: "user-invocable-only"`를 배포판 방어로** | **사용자 `settings.json`의 설정이라 플러그인이 자기에게 걸 수 없다.** 배포판에는 못 쓴다. 다만 저작자 개인 환경에는 쓸 수 있고, 이론상 오탐 0 + 자동완성 유지를 동시에 준다 — **소프트 차단(listing 제외)이라 이름을 알면 여전히 부를 수 있기 때문이다.** 실측할 값어치가 있다(§14.2 3번) |
+| **`skillOverrides: "user-invocable-only"`를 오탐 방어로** | **2026-07-17 3차 후속 폐기 — 플러그인 스킬에는 아예 적용되지 않는다**(§3.12). 코드가 `e.source==="plugin"`을 만나면 오버라이드를 조회조차 않고 `"on"`을 반환한다. 마켓플레이스 설치본에 `"off"`(가장 강한 값)를 걸어도 아무 일이 없음을 실측했다. **이전 판의 "배포판엔 못 쓰지만 개인 환경엔 쓸 수 있다"는 절반만 맞았다** — 개인 환경에서 먹히는 건 루트 스킬뿐이고, 그것도 심볼릭 링크 개발판이 유저 스킬로 잡히는 부작용 덕이다 |
+| **설치 시 `skillOverrides`를 써주는 `loadout:setup` 스킬** | 같은 이유로 폐기(§3.12). **막힌 곳이 "누가 설정을 쓰느냐"가 아니라 "그 설정에 효과가 없다"**이므로 스크립트로 우회할 수 없다. 사용자가 손으로 써도 결과가 같다. **추론은 옳았다** — 플러그인이 자기 설정을 못 건다는 제약은 스크립트로 넘을 수 있는 종류다. 다만 그 아래 더 단단한 벽이 있었다. 덧붙여, 설령 먹혔더라도 §15의 "훅을 유저 `settings.json`에 등록" 폐기와 같은 문제(좀비 설정 — 플러그인을 지워도 오버라이드가 남는다)를 안았을 것이다 |
 
 ---
 
