@@ -33,23 +33,32 @@ verbatim rather than working around it.
 
 ## Intents
 
+Three layers, and they are easy to confuse. Keep them straight before routing:
+
+| | | |
+|---|---|---|
+| `install` | brings a plugin **onto this machine** | once, ever |
+| `attach` | turns an installed plugin on **in this worktree only** | outside the loadout |
+| `apply` | puts a whole **loadout** on this worktree | the loadout itself |
+
 | Intent | Meaning |
 |---|---|
+| `install <github-url>` | Install a plugin **and disable it at user scope**, making it a loadout candidate. Idempotent. |
+| `uninstall <plugin@marketplace>` | Remove a plugin and clean up references to it in loadout definitions. |
 | `apply <name>` | Apply a loadout to this worktree. Also how you switch. |
 | `sync` | Pull the team's changes into this worktree, keeping the loadout. |
 | `status` | What is enabled here, and where each plugin came from. |
-| `doctor` | Check for typos, zombie ids, and settings that defeat loadouts. |
-| `add <plugin@marketplace>` | Add one plugin to this worktree only. |
-| `drop <plugin@marketplace>` | Remove a plugin added with `add`. |
+| `doctor [--fix]` | Check for typos, zombie ids, and settings that defeat loadouts. `--fix` repairs drift. |
+| `attach <plugin@marketplace>` | Turn one installed plugin on in this worktree only. |
+| `detach <plugin@marketplace>` | Undo an `attach`. |
 | `save <name>` | Save the current state as a new loadout. |
 | `list` | List defined loadouts. |
 | `new <name> [--from=<name>]` | Define a new loadout. |
 | `edit <name>` | Edit a loadout. |
 | `delete <name>` | Delete a loadout. **Confirm with the user first.** |
-| `adopt` | Bring UI-installed plugins under loadout management. |
 
-Each intent also has its own slash command (`/loadout:apply`, `/loadout:status`, …) that
-the user can call directly.
+Deterministic intents also have their own slash command (`/loadout:status`, `/loadout:apply`,
+…) that runs the engine directly. The rest are reached through this skill.
 
 ## Rules
 

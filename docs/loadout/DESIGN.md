@@ -556,6 +556,71 @@ function KOe(e){
 
 **부수 확인:** 설치본의 **command**(`claude-md-management:revise-claude-md`)도 모델 리스팅에 실린다. §3.10의 프로브 결과가 남의 플러그인에서도 재현됐다.
 
+### 3.13 설치·스코프 실측 (2026-07-17 4차) ★ `install`을 되살린 근거
+
+**§7.4가 `install`을 폐기하며 딛고 선 사실을 실측했다. 사실은 맞았고, 거기서 끌어낸 결론이 틀렸다.**
+
+#### `install --scope X`가 하는 일 셋
+
+스크래치 저장소에서 우리 저장소를 로컬 마켓플레이스로 붙여 실행했다.
+
+```bash
+claude plugin install loadout@terryhong97 --scope project
+```
+
+| # | 어디에 | 무엇을 |
+|---|---|---|
+| ① | **전역 캐시** | `~/.claude/plugins/cache/terryhong97/loadout/0.1.0` — 파일 실체 |
+| ② | **전역 인벤토리** | `installed_plugins.json` 에 `{scope:"project", projectPath:"<그 디렉터리>", installPath, gitCommitSha}` |
+| ③ | **해당 스코프 설정** | 그 프로젝트의 `.claude/settings.json` 에 **`"loadout@terryhong97": true`** |
+
+**③이 결정적이다. 설치가 곧 활성화다.** `--scope user`로 하면 `~/.claude/settings.json`에 `true`가 박힌다 — **결정 6("유저 스코프는 항상 OFF")이 설치 한 번으로 깨진다.** 실측으로 사용자 환경이 실제로 오염됐고 복구했다.
+
+**그리고 ③은 `project` 스코프에서 loadout이 소유하는 바로 그 파일이다**(§4.1). 바닐라 `install --scope project`가 로드아웃의 파일에 끼어든다 → `apply`의 기준선 리셋이 그것을 지운다(§8 엣지케이스).
+
+#### 설치 스코프는 "어디서 켤 수 있나"를 제한하지 않는다 ★
+
+**이것이 §7.4의 후속 질문에 답한다.** `insttest/`에서 `--scope project`로 설치한 뒤, **그 플러그인을 설치한 적도 없고 마켓플레이스 선언조차 없는** 별개 디렉터리 `other/`에서:
+
+```bash
+cd other/ && claude plugin enable loadout@terryhong97 --scope project
+→ ✔ Successfully enabled plugin: loadout (scope: project)
+→ other/.claude/settings.json 에 {"enabledPlugins": {"loadout@terryhong97": true}}
+```
+
+**성공한다.** 설치는 ①전역 캐시 + ②전역 인벤토리를 만드는 일이고, 그 뒤로는 **아무 스코프 어느 디렉터리에서든 enable 할 수 있다.** 스코프는 "설치를 누가 선언했나"의 라벨이지 접근 제한이 아니다.
+
+**함의: 프리셋 후보가 되기 위한 조건은 "유저 스코프 설치"가 아니라 그냥 "설치되어 있음"이다.** 프로젝트 스코프로 설치된 플러그인도 다른 워크트리의 로드아웃에 그대로 넣을 수 있다.
+
+#### 중복 설치는 무해하다
+
+같은 플러그인을 `project`로 설치한 상태에서 `user`로 또 설치했다. **오류 없음.**
+
+```json
+"loadout@terryhong97": [
+  { "scope": "project", "projectPath": "…/insttest", "installPath": "…/cache/terryhong97/loadout/0.1.0" },
+  { "scope": "user",                                  "installPath": "…/cache/terryhong97/loadout/0.1.0" }
+]
+```
+
+**값이 배열이고 각 원소가 스코프를 갖는다 — 자료구조가 다중 설치를 전제한다.** 그리고 두 레코드의 `installPath`가 **같다.** 파일은 한 벌만 존재하고 레코드만 둘이다. 즉 "재설치"는 파일 작업이 아니라 **레코드 추가 + 그 스코프 enable**이다.
+
+#### `marketplace add`의 스코프는 선언만 나눈다
+
+```bash
+claude plugin marketplace add <path|url|github> --scope project
+→ 프로젝트 .claude/settings.json 에 extraKnownMarketplaces   ← 선언 (스코프별)
+→ 유저 known_marketplaces.json 에도 등록                      ← 캐시 위치 (전역)
+```
+
+**선언은 스코프별, clone 실체는 전역이다.** `--help` 원문: *"Add a marketplace from a URL, path, or GitHub repo"* — **GitHub 링크를 직접 받는다.** `--sparse <paths...>`로 모노레포의 일부만 체크아웃할 수도 있다(대형 마켓플레이스용).
+
+#### 부수 관측 둘
+
+**§16의 "개발판·배포판 공존" 리스크가 실제로 터졌다.** `loadout@terryhong97`(설치본)과 `loadout@skills-dir`(심볼릭 링크 개발판)이 공존하자 **설치본이 켜진 디렉터리에서 개발판이 자동으로 `enabled=false`가 됐다.** 이름이 같으면 하나가 진다. §5.4의 "릴리스 검증 시 링크를 걷어내라"가 옳았다 — 이제 미확인이 아니라 실측이다.
+
+**좀비 enable을 직접 만들었다.** `other/`의 `settings.json`에 `true`가 남은 채로 플러그인을 uninstall하니, uninstall이 *"not installed in project scope"*로 거부했다. **설정 파일의 enable과 인벤토리의 설치 레코드가 따로 논다** — 정확히 `doctor`가 잡아야 할 좀비다(§8.1).
+
 ---
 
 ## 4. 핵심 메커니즘
@@ -1085,20 +1150,34 @@ SessionStart 훅이 첫 줄에 상태를 띄운다(§9).
 
 ## 7. 명령 세트
 
+**액션은 13개다**(2026-07-17 4차 개정: 12개 → 13개). `install`/`uninstall`이 신설되고, `add`/`drop`이 `attach`/`detach`로 개명되고, `adopt`이 폐기됐다. 근거는 §7.4.
+
 | 구분 | 명령 | 하는 일 |
 |---|---|---|
+| **가져오기** | `loadout:install <github|plugin@mp>` | **★ 신설.** 설치 **+ 즉시 유저 스코프 비활성화.** 멱등 |
+| | `loadout:uninstall <plugin@mp>` | **★ 신설.** 제거 + 로드아웃 정의에서 참조 정리 |
 | **적용** | `loadout:apply <이름>` | 로드아웃 적용. 리셋 후 적용이라 전환도 동일 |
-| | `loadout:sync` | 팀 변경 받기 (merge/checkout이 막혔을 때) |
+| | `loadout:sync` | 팀 변경 받기 (skip-worktree가 pull을 막았을 때) |
 | | `loadout:status` | 이 워크트리가 뭘 켜고 있나 (출처별) |
-| | `loadout:doctor` | 오타·유저 오염·저장소 local 오염·좀비 점검 |
-| **임시 조정** | `loadout:add <plugin@mp>` | 이 워크트리에만 추가. `_loadout.extra`에 기록 |
-| | `loadout:drop <plugin@mp>` | 임시 추가 제거 |
+| | `loadout:doctor [--fix]` | 오타·유저 오염·저장소 local 오염·좀비 점검. `--fix`가 표류 수습 |
+| **임시 조정** | `loadout:attach <plugin@mp>` | **★ 개명**(←`add`). 이 워크트리에만 부착. `_loadout.extra`에 기록 |
+| | `loadout:detach <plugin@mp>` | **★ 개명**(←`drop`). 부착 해제 |
 | | `loadout:save <새이름>` | 현재 상태를 새 로드아웃으로 (출처 분해) |
 | **정의** | `loadout:list` | 로드아웃 목록 |
 | | `loadout:new <이름> [--from=]` | 새 로드아웃 (복사 가능) |
 | | `loadout:edit <이름>` | 편집 |
 | | `loadout:delete <이름>` | 삭제 (확인 필수) |
-| **편입** | `loadout:adopt` | UI로 설치한 것들을 로드아웃 체계로 편입 |
+| ~~**편입**~~ | ~~`loadout:adopt`~~ | **폐기**(§7.4). `install`이 돌아오면서 대체품이 원본을 밀어낼 수 없게 됐다 |
+
+**`install`과 `attach`는 층이 다르다 — 여기가 이전 판에서 가장 많이 혼동된 지점이다.**
+
+```
+install   플러그인을 이 컴퓨터에 가져온다 (+ 유저 스코프 OFF)   ← 프리셋 '후보'가 됨. 1회
+attach    이미 설치된 것을 이 워크트리에만 임시로 켠다          ← 프리셋 '밖'. 워크트리별
+apply     프리셋을 이 워크트리에 통째로 건다                     ← 프리셋 '안'
+```
+
+`add`/`drop`이라는 이름이 `install`과 헷갈렸다(사용자 지적). **`attach`/`detach`는 loadout 은유(총기 부착물)에 맞고, `install`과 층이 다름이 어휘로 드러난다.**
 
 ### 7.1 `sync` — 유일한 정기 유지보수
 
@@ -1144,24 +1223,66 @@ SessionStart 훅이 첫 줄에 상태를 띄운다(§9).
 
 `--keep-extra`로 유지 가능.
 
-### 7.4 `adopt` — 왜 `install`/`market`을 대체하나
+### 7.4 `install`이 돌아오고 `adopt`이 폐기된 이유 (2026-07-17 4차)
 
-실제 설치 경로는 둘뿐이고, **데스크톱 UI가 압도적으로 편하다.** 그런데 **UI로 설치하면 유저 스코프에 켜진다**(install = enable, 기본 scope = user). 즉 플러그인 하나 설치하면 워크트리 14개 전부에 나타난다.
+**결정 13("설치는 네이티브 UI에 맡기고 사후 편입한다")을 뒤집는다.**
 
-`/loadout install`로 이걸 막으려는 시도는 **이길 수 없는 싸움**이다. 사용자가 UI를 쓸 자유를 뺏을 수 없다. 그래서 방향을 뒤집어 **사후 편입**한다.
+#### 이전 판의 논거와 그 비약
+
+> **이전 판 §7.4 원문:** 실제 설치 경로는 둘뿐이고, **데스크톱 UI가 압도적으로 편하다.** 그런데 **UI로 설치하면 유저 스코프에 켜진다**(install = enable, 기본 scope = user). 즉 플러그인 하나 설치하면 워크트리 14개 전부에 나타난다.
+> `/loadout install`로 이걸 막으려는 시도는 **이길 수 없는 싸움**이다. 사용자가 UI를 쓸 자유를 뺏을 수 없다. 그래서 방향을 뒤집어 **사후 편입**한다.
+
+**전제는 옳았다.** "install = enable, 기본 scope = user"는 §3.13에서 실측으로 확인됐다 — 문서가 이미 알고 있었고 맞았다.
+
+**결론이 비약이었다.** "`install`이 UI를 대체하지 못한다"에서 **"그러니 `install`을 만들지 마라"**로 건너뛰었다. 두 명제는 다르다.
+
+- UI를 못 이긴다 → 맞다. 사용자의 UI 사용을 막을 수 없다.
+- 그러므로 `install`이 쓸모없다 → **틀리다.** 둘은 배타적이지 않다. `install`은 UI를 **금지하는 게 아니라 더 나은 길을 하나 놓는 것**이다.
+
+**그리고 `loadout install`은 바닐라 `install`과 결이 같지만 디테일이 다르다**(사용자 지적):
 
 ```
-loadout:adopt
-→ "유저 스코프에 관리되지 않는 플러그인 2개:
-     • awesome-tool@someones-marketplace
-     • data-viz@another-marketplace
-   이대로 두면 워크트리 14개 전부에 나타납니다.
-   유저 스코프를 끄고 로드아웃에 넣을까요?"
+바닐라 install        →  설치 + 유저 스코프 ON    ← 결정 6 baseline 파괴
+loadout install       →  설치 + 유저 스코프 OFF   ← 프리셋 '후보'로 만듦
 ```
 
-"안 넣음"을 고르면 `_ignore`에 기록되어 다시 묻지 않는다.
+**즉 UI는 이 설계가 요구하는 상태를 만들 수 없다.** "UI가 더 편하다"는 근거는 **UI가 옳은 일을 할 때만** 성립하는데, 실측상 UI는 매번 baseline을 깬다. 편한 게 아니라 **틀린 것**이다. 논거가 뒤집혔다.
 
-`uninstall`도 뺐다 — UI로 지우면 `loadouts.json`에 좀비 ID가 남는데, 그건 `doctor`와 훅이 잡는다.
+#### `install`의 명세
+
+**GitHub 링크를 받는 것이 기본 경로다**(사용자: "99%는 깃헙 링크가 온다"). `marketplace add`가 URL·경로·GitHub repo를 직접 받는다(§3.13).
+
+```
+loadout:install https://github.com/foo/bar
+  1. 인벤토리에 이미 있나?          → 있으면 설치 건너뜀 (재설치 안 함)
+  2. 없으면 marketplace add <링크>  → install --scope user
+  3. ★ 즉시 disable --scope user     (설치가 켜버렸으므로 — §3.13 ③)
+  4. 프로젝트 스코프에 바닐라 설치가 남긴 true 가 있으면 정리 → _loadout.extra 로 편입
+  5. 이제 프리셋 후보다
+```
+
+**멱등하다.** 이미 설치돼 있으면 스코프 정리만 한다. **중복 설치는 무해함이 실측됐다**(§3.13 — 레코드가 배열에 쌓이고 `installPath`는 공유). 그래서 4번이 안전하다.
+
+> **사용자가 제기한 시나리오와 그 해소:** "이 워크트리에서만 쓰려고 GitHub 플러그인을 바닐라로 프로젝트 레벨 설치했는데, 좋아서 프리셋에 넣고 싶다. 이미 프로젝트 레벨로 설치했으니 안 되지 않나? 다시 설치하면 2번 설치라 오류 나지 않나?"
+>
+> **둘 다 아니다**(§3.13 실측). ① 설치 스코프는 활성화 가능 범위를 제한하지 않으므로 **프로젝트 레벨로 설치한 것도 이미 프리셋에 쓸 수 있다.** ② 중복 설치는 오류가 아니다. **남는 문제는 하나뿐** — 바닐라 프로젝트 설치가 `.claude/settings.json`에 남긴 `true`가 loadout의 파일을 침범한다는 것이고, `install`의 4번이 그것을 정리한다.
+
+#### `adopt`이 폐기된 이유
+
+**`adopt`은 `install`의 대체품으로 태어났다** — 이전 판 §7.4의 제목이 그대로 *"왜 `install`/`market`을 대체하나"*였다. **원본이 돌아오면 대체품은 자리가 없다.** 하던 일이 전부 이미 주인이 있다:
+
+| `adopt`이 하던 일 | 누가 대신하나 |
+|---|---|
+| 표류한 플러그인 **발견** | **`doctor`.** 이미 "유저 스코프 오염"을 잡는다 — 이전 판 §7.4 스스로 *"좀비 ID는 `doctor`와 훅이 잡는다"*고 인정했다 |
+| 유저 스코프 **끄기** | **`install`.** 멱등하므로 이미 설치된 것엔 스코프 정리만 한다 |
+| 프리셋 **편입** | **`save`/`edit`.** 원래 그 둘의 일이다 |
+| `_ignore` 기록 | **`_always`가 흡수.** 결과가 같다(둘 다 "모든 워크트리에서 켜짐")는데, `_always`는 loadout이 관리하므로 `doctor`가 경고하지 않는다. `_ignore`는 관리 밖이라 매 진단에 다시 걸린다 — **관리 밖에 두는 것보다 관리 안에서 "항상 켬"이 언제나 낫다** |
+
+**일괄 처리는 `doctor --fix`가 한다.** 새 동사가 아니라 플래그이고, `doctor` 출력에서 바로 보이므로 발견 가능성이 오히려 낫다.
+
+> **네이밍이 실패했다는 신호도 있었다.** 저작자가 두 번 설명했는데도 사용자가 두 번 다 "무슨 역할인지 모르겠다"고 했다. §17이 네이밍 원칙으로 "의미가 정확할 것"을 걸었으니 이건 실패다. **다만 진짜 문제는 이름이 아니라 그 액션이 존재할 이유가 사라진 것이었다** — 이름이 안 통한 것은 증상이었다. **이름이 계속 설명되지 않으면 그 개념을 의심하라.**
+
+`uninstall`도 함께 되살린다. 이전 판은 "UI로 지우면 좀비 ID가 남고 그건 `doctor`가 잡는다"며 뺐는데, **`doctor`가 잡는 것과 애초에 안 생기게 하는 것은 다르다.** `loadout:uninstall`은 제거하면서 `loadouts.json`의 참조까지 정리한다.
 
 ---
 
@@ -1364,7 +1485,7 @@ claude plugin enable loadout@skills-dir --scope project
 2. **`project` 스코프를 쓴다.** `local`은 저장소 전역이라 쓸 수 없다.
 3. **커밋하지 않는다.** tracked면 `skip-worktree`, untracked면 `.git/info/exclude`.
 4. **팀 원본이 기준선이다.** 별도 상태 파일을 두지 않는다.
-5. **`_loadout` 메타데이터**를 `settings.json`에 둔다(Claude Code가 무시, CLI가 보존).
+5. **`_loadout` 메타데이터**를 `settings.json`에 둔다(Claude Code가 무시, CLI가 보존). **`_ignore`는 두지 않는다**(2026-07-17 4차) — `_always`와 결과가 같은데(둘 다 모든 워크트리에서 켜짐) `_always`는 loadout이 관리하므로 `doctor`가 경고하지 않는다. **관리 밖에 두는 것보다 관리 안에서 "항상 켬"이 낫다**(§7.4).
 6. **유저 스코프는 항상 OFF.** 항상 켜고 싶은 건 `_always`로.
 7. **메인 워크트리에는 로드아웃을 걸지 않는다.** 메인은 팀 동기화 창구다.
 8. 기본 모드 `exclusive`, 기본 충돌 정책 `team`.
@@ -1372,7 +1493,7 @@ claude plugin enable loadout@skills-dir --scope project
 10. 로드아웃 정의와 스킬은 **유저 스코프**에 둔다.
 11. **플러그인 + 하위 스킬** 구조. `loadout:` 네임스페이스.
 12. 훅은 **플러그인 안**에 둔다.
-13. 설치·삭제·마켓플레이스는 **네이티브 UI에 맡기고 사후 편입**(`adopt`)한다.
+13. **~~설치·삭제는 네이티브 UI에 맡기고 사후 편입(`adopt`)한다~~ → 2026-07-17 4차 폐기.** `install`/`uninstall`을 되살리고 `adopt`을 버린다(§7.4). 전제(`install` = enable, 기본 scope = user)는 실측으로 **옳았으나**(§3.13), 거기서 "그러니 `install`을 만들지 마라"로 간 것이 **비약이었다** — UI를 못 이기는 것과 `install`이 쓸모없는 것은 다른 명제다. `loadout install`은 **설치 + 즉시 유저 스코프 OFF**라 바닐라와 결과가 다르고, **바닐라 UI는 이 설계가 요구하는 상태를 만들 수 없다.** 마켓플레이스 추가는 `install`이 GitHub 링크를 받으며 내부적으로 처리한다.
 14. 감지는 **SessionStart 훅**이 자동으로 한다.
 15. **자기 자신은 절대 끄지 않는다** — 4층 방어.
 16. **~~하위 스킬 전부에 `disable-model-invocation: true`~~ → 폐기(2026-07-17, 3차).** 걸면 슬래시까지 죽어 하위 스킬이 아무도 못 여는 파일이 된다(§3.10 실측). **아무 스킬에도 걸지 않는다.** 오탐 방어는 각 description의 TRIGGER/SKIP이 진다(§5.7). 라우팅 없음은 유지 — 근거가 "불가능해서"에서 **"가능하지만 이득이 없어서"**로 바뀌었다.
@@ -1389,6 +1510,10 @@ claude plugin enable loadout@skills-dir --scope project
 27. **마켓플레이스 엔트리에 `relevance`를 쓰지 않는다**(2026-07-17). 추천 신호(`cli`/`hosts`/`filesRead`/`manifestDeps`/`cwd`)는 특정 스택을 겨냥하는 플러그인용인데, **loadout은 어느 저장소에서든 떠야 한다**(§5.1). 신호가 성립하지 않는다.
 28. **`metadata.version`을 쓰지 않는다**(2026-07-17, 3차). 1:N에서 "마켓플레이스 버전"은 의미가 없고, 참조 사례는 `metadata` 블록 자체가 없다(§3.11). 결과로 version이 2곳으로 줄고 **`tag`·`validate`가 둘 다 대조하므로 사각지대가 0이 된다**(§5.4.1). §16의 리스크 한 항목이 이걸로 사라졌다.
 29. **`README`·`LICENSE`는 플러그인마다 둔다. `CHANGELOG`도 플러그인 단위다. `docs/`는 저장소 루트에 둔다**(2026-07-17, 3차). 앞의 둘은 네이티브 표준이고(40/51, 39/51 — §3.11), `CHANGELOG`는 표준에 없지만(0/51) §1.1의 목표상 필요하며 플러그인 단위여야 1:N에서 의미가 성립한다. `docs/`를 플러그인 안에 넣으면 스캔된다(§5.3).
+31. **`install`/`uninstall`을 둔다. `adopt`을 폐기한다**(2026-07-17, 4차). 결정 13의 반전 — 근거는 §7.4. `install`은 **GitHub 링크를 기본 인자로** 받고(사용자: "99%는 깃헙 링크가 온다"), **멱등하며**(중복 설치 무해 — §3.13 실측), 반드시 **설치 직후 `disable --scope user`**를 한다. 이게 바닐라와 갈리는 유일하고 결정적인 지점이다.
+32. **`add`/`drop`을 `attach`/`detach`로 개명한다**(2026-07-17, 4차). `add`가 `install`과 헷갈렸다(사용자 지적). 셋은 층이 다르다 — `install`(이 컴퓨터로 가져옴) / `attach`(이 워크트리에만 임시로) / `apply`(프리셋 통째로). `attach`는 loadout 은유(총기 부착물)에 맞고 `install`과 층이 다름이 어휘로 드러난다.
+33. **`doctor`에 `--fix`를 둔다**(2026-07-17, 4차). `adopt`의 일괄 수습 역할을 흡수한다. 새 동사가 아니라 플래그라 `doctor` 출력에서 바로 보인다 — 발견 가능성이 오히려 낫다.
+
 30. **오탐 방어는 description의 TRIGGER/SKIP이 전담한다**(2026-07-17, 3차). frontmatter 차단(`disable-model-invocation`)은 슬래시를 죽이므로 못 쓰고(§3.10), 설정 차단(`skillOverrides`)은 **플러그인 스킬에 아예 적용되지 않는다**(§3.12 — 코드가 `source==="plugin"`을 하드 배제. 마켓플레이스 설치본으로 실측). **남는 수단이 description 하나뿐이며, 이건 선택이 아니라 유일한 선택지다.** 따라서 **`claude plugin eval`이 필수**가 된다 — 이 방어를 검증할 유일한 도구다(§5.4.2).
 
 ---
@@ -1474,7 +1599,10 @@ claude plugin enable loadout@skills-dir --scope project
 | **업무별 clone (clone-per-loadout)** | 기술적으로는 완전히 작동함(실측 확인: clone마다 다른 로드아웃, 그 안의 워크트리들이 자동 상속, 팀 `settings.json` 정상 추적). 그러나 **로컬 메인이 5개가 되어 병합·동기화 부담이 큼.** 저장소 하나 + `skip-worktree`가 같은 목적을 달성 |
 | **A안 (로드아웃 매니저: 별도 패키지·매니페스트·상태 파일·버전 폴백)** | 과함. 버전 고정+폴백, 플러그인으로 못 싸는 파일 배포, 여러 소스 합성이 실제로 걸릴 때만 정당화됨 |
 | **자동 감지 훅 (`UserPromptSubmit`으로 첫 프롬프트에서 로드아웃 추론)** | 매 메시지 실행, 오탐, 숨은 자동화, 추적 곤란. 데스크톱은 워크트리 이름을 무작위로 지어 이름 추론도 불가 |
-| **`/loadout install`, `market add/remove`, `uninstall`** | UI가 압도적으로 편해서 아무도 안 씀. 설치 통제는 이길 수 없는 싸움 → `adopt`로 사후 편입 (§7.4) |
+| ~~**`/loadout install`, `market add/remove`, `uninstall`**~~ | **★ 폐기 취소(2026-07-17, 4차) — `install`/`uninstall`을 되살린다.** 폐기 근거는 "UI가 압도적으로 편해서 아무도 안 씀"이었는데, **UI는 이 설계가 요구하는 상태(설치 + 유저 스코프 OFF)를 만들 수 없다**(§3.13 실측: 설치가 곧 활성화). **옳은 일을 못 하는 길은 편한 게 아니라 틀린 것이다.** 그리고 "UI를 못 이긴다"에서 "`install`이 쓸모없다"로 간 것이 비약이었다 — 둘은 배타적이지 않다(§7.4). `market add/remove`는 여전히 폐기 — `install`이 GitHub 링크를 받아 내부에서 처리한다 |
+| **`adopt`** | **2026-07-17 4차 폐기.** `install`의 **대체품으로 태어났으므로**(이전 판 §7.4 제목: "왜 `install`/`market`을 대체하나") 원본이 돌아오면 자리가 없다. 하던 일이 전부 주인이 있다 — 발견은 `doctor`, 스코프 정리는 멱등한 `install`, 편입은 `save`/`edit`, `_ignore`는 `_always`가 흡수, 일괄 수습은 `doctor --fix`. **저작자가 두 번 설명해도 사용자가 두 번 다 용도를 이해하지 못한 것이 신호였다 — 이름이 계속 설명되지 않으면 그 개념을 의심하라** |
+| **`_ignore`** (adopt이 "안 넣음"을 기억하던 것) | `_always`와 **결과가 같다**(둘 다 모든 워크트리에서 켜짐). 그런데 `_always`는 loadout이 관리하므로 `doctor`가 경고하지 않고, `_ignore`는 관리 밖이라 매 진단에 다시 걸린다. **관리 밖에 두는 것보다 관리 안에서 "항상 켬"이 언제나 낫다** |
+| **`add` / `drop` 이라는 이름** | `add`가 `install`과 헷갈린다(사용자 지적). 실제 의미는 "이미 설치된 것을 이 워크트리에만 임시로 켜기"라 설치와 층이 다른데 이름이 그걸 안 드러냈다. → **`attach`/`detach`**. `on`/`off`도 검토했으나 임시성이 안 드러나고, `borrow`/`return`은 임시성은 강하나 loadout 은유 밖이다 |
 | **`/loadout remove`** | 워크트리를 지우면 로드아웃도 사라짐. 치울 상태가 없다 |
 | **개정판 §9의 "합집합 계산해서 false로 쓰기"** | 유저 스코프가 전부 OFF라 `true`만 적으면 나머지는 자동으로 꺼짐. 기준선 리셋이 전환도 처리 |
 | **훅을 유저 `settings.json`에 등록** | 좀비 훅 위험. 이 프로젝트에서 직접 목격 (§9.4) |
@@ -1506,7 +1634,7 @@ claude plugin enable loadout@skills-dir --scope project
 - **~~`skills-dir` 플러그인 개발 마찰~~ — 2026-07-17 해소(스킬 한정)**: 스킬 추가·수정은 **즉시 반영된다**(§5.3.2 정정). 이 리스크의 근거였던 "It will auto-load next session"은 **CLI가 출력하는 안내 문구였지 실측이 아니었다.** 다만 MCP는 여전히 재시작이 필요하고(§2.3) 훅은 미확인(§14.2 4번)이라, 그 둘을 만지는 동안에는 마찰이 남는다.
 - **`$schema` URL이 404다**(§3.9): `plugin.json`에 스캐폴드 표준대로 넣어뒀지만 실제로는 아무 값이 없다. 에디터 자동완성이 안 되고, 나중에 호스팅되면 저절로 작동한다. 무해하되 **그 URL을 근거로 스키마를 확인하려 들지 마라** — 바이너리의 Zod 정의가 유일한 진실이다.
 - **A1(조용한 증발)**: 팀이 `settings.json`을 처음 도입하는 그 한 번은 훅이 사후에 잡을 뿐, 사전 방지는 불가능하다. 데이터 손실은 없다(`apply` 한 번으로 복구).
-- **개발판·배포판 공존**: `loadout@skills-dir`(심볼릭 링크)와 `loadout@terryhong97`(설치본)가 동시에 있을 때 스킬이 충돌하는지 미확인. 첫 릴리스 때 확인하고, 그때까지는 검증 시 링크를 걷어낸다(§5.4).
+- **~~개발판·배포판 공존 (미확인)~~ — 2026-07-17 4차에 실측됨. 실재한다**: `loadout@skills-dir`(심볼릭 링크)와 `loadout@terryhong97`(설치본)를 공존시키자 **설치본이 켜진 디렉터리에서 개발판이 자동으로 `enabled=false`가 됐다.** 이름이 같으면 하나가 진다. **§5.4의 "릴리스 검증 시 링크를 걷어내라"가 옳았고, 이제 권고가 아니라 필수다.** 찾으려던 것이 아니라 설치 스코프를 실험하다 저절로 드러났다(§3.13).
 - **~~버전 세 곳 중 한 곳이 사각지대~~ — 2026-07-17 3차에 소멸**: `metadata.version`을 안 쓰기로 하여(결정 28) version이 2곳으로 줄었고, `tag`와 `validate`가 **둘 다** 대조한다(§3.9). 사각지대가 0이다. **이 리스크는 세 판에 걸쳐 논의됐는데, 해소한 것은 방어책이 아니라 구조 수정이었다** — 1:1 전제를 버리니 그 필드를 쓸 이유가 사라졌다. 기록으로 남긴다: **"이 문제를 어떻게 막지"를 두 판 동안 물었고, 정답은 "왜 이 문제가 있지"였다.**
 - **★ 오탐 방어가 description 하나에 걸려 있다**(2026-07-17 3차 신설): frontmatter 차단은 슬래시를 죽이고(§3.10), 설정 차단은 플러그인이 자기에게 못 건다. **남은 방어가 description 뿐인데, 그것은 확률적이다** — 모델 매칭이라 100%가 없다. 그리고 오탐의 대가가 크다(BLOCKING REQUIREMENT — 매칭되면 다른 응답보다 **먼저** 강제 호출). 스킬 13개 × 사용자 표현 다양성이 표면이다. **`claude plugin eval`이 유일한 계측 수단이라 CI 이전에라도 손으로 돌려야 한다**(§5.4.2). 실패가 잦은 스킬은 접는 것이 답이다(§15).
 - **always-on 2.5k 토큰**(2026-07-17 3차 신설): 스킬 13개가 매 세션 description을 싣는다(§5.6). 발견 가능성의 대가로 받아들였지만, **이건 loadout을 켠 모든 워크트리가 항상 낸다.** 플러그인 하나가 컨텍스트를 아끼자고 만든 도구인데 자기가 2.5k를 쓰는 것은 **목적과 마찰**한다. 하위를 command로 바꾸면 on-invoke는 줄지만 always-on은 description 길이 함수라 안 준다(§14.3) — **줄이는 유일한 길은 스킬 수를 줄이거나 description을 짧게 쓰는 것이고, 후자는 곧 방어를 줄이는 것이다.**
@@ -1526,12 +1654,14 @@ GitHub 저장소  TerryHong97/claude-plugins             ~/projects/claude-plugi
                → 최종 ID: loadout@terryhong97
 런타임 링크    ~/.claude/skills/loadout → ~/projects/claude-plugins/plugins/loadout
 정의 파일      loadouts.json              ~/.claude/loadout/loadouts.json
-스킬           loadout:apply, loadout:sync, loadout:status, loadout:doctor,
-               loadout:add, loadout:drop, loadout:save,
-               loadout:list, loadout:new, loadout:edit, loadout:delete,
-               loadout:adopt
+액션 13개      loadout:install, loadout:uninstall,                    ← 가져오기 (★ 4차 신설)
+               loadout:apply, loadout:sync, loadout:status, loadout:doctor,
+               loadout:attach, loadout:detach,                        ← 임시 부착 (★ 4차 개명)
+               loadout:save,
+               loadout:list, loadout:new, loadout:edit, loadout:delete
+               ~~loadout:adopt~~                                       ← ★ 4차 폐기 (§7.4)
 항목           "backend 로드아웃"
-메타데이터     _loadout                   (워크트리 settings.json 안)
+메타데이터     _loadout                   (워크트리 settings.json 안. _ignore 는 두지 않음)
 ```
 
 **마켓플레이스 이름이 `terryhong97`(제품명이 아니라 사람)인 이유:** 다른 도구를 같은 마켓플레이스에 얹는다(`something@terryhong97`). `openai-codex`는 코덱스 전용이라 제품명을 넣었지만, 개인 도구 모음은 사람 이름이 확장성이 좋다. GitHub 저장소 이름과 무관하므로(§5.2), 저장소를 나중에 옮기거나 이름을 바꿔도 마켓플레이스 이름은 유지된다.
@@ -1554,7 +1684,21 @@ GitHub 저장소  TerryHong97/claude-plugins             ~/projects/claude-plugi
 
 - **의미가 정확하다.** "임무에 맞춰 고른 장비 세트" — 실제 동작과 일치한다. `preset`("미리 맞춰둔 설정값")은 카메라 프리셋을 연상시켜 실제보다 축소해 말하고, `profile`은 '사용자 프로필'과 겹친다. `mode`는 도구/설치 측면을 못 담고, `env`는 환경변수·conda와, `workspace`는 Claude Code가 이미 느슨히 쓰는 말과 겹친다.
 - **충돌이 없다.** Claude Code·git·npm 어디에도 이 개념이 없다.
-- **주변 어휘와 은유가 맞는다.** `_always`(기본 장비) / `extra`(추가 장착) / `adopt`(노획물 편입).
+- **주변 어휘와 은유가 맞는다.** `_always`(기본 장비) / `attach`·`detach`(부착물 장착·해제) / `extra`(부착된 것). ~~`adopt`(노획물 편입)~~은 폐기됐다(§7.4).
+
+### 17.4 세 층을 어휘로 가른다 (2026-07-17, 4차)
+
+사용자가 `add`를 `install`로 오해했다. **이름이 층을 안 드러냈기 때문이다.**
+
+```
+install   플러그인을 이 컴퓨터로 가져온다 (+ 유저 스코프 OFF)    1회. 프리셋 '후보'가 됨
+attach    이미 설치된 것을 이 워크트리에만 임시로 켠다           워크트리별. 프리셋 '밖'(extra)
+apply     프리셋을 이 워크트리에 통째로 건다                      워크트리별. 프리셋 '안'
+```
+
+**`add`는 셋 중 어느 것이든 될 수 있는 단어였다.** `attach`는 아니다 — 부착물은 **본체가 이미 있어야** 붙일 수 있으므로 `install`과의 선후가 어휘에 박혀 있고, **뗄 것을 전제**하므로 임시성도 담긴다. 그리고 `apply`(세트 전체)와 `attach`(낱개 하나)의 크기 차이도 드러난다.
+
+**폐기한 후보:** `on`/`off`(임시성이 안 드러나고 너무 일반적), `borrow`/`return`(임시성은 가장 강하나 loadout 은유 밖 — 빌려주는 주체가 없다), `try`/`drop`(비대칭이고 `try`에 "되돌린다"는 뜻이 없다).
 - **비용:** 게임 용어라 공개 시 README 한 줄의 설명이 필요하다. 감수한다.
 
 ### 17.2 왜 도구와 항목의 이름을 분리하지 않았나
