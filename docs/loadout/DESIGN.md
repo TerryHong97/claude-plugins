@@ -12,6 +12,8 @@
 >
 > - **개정2판 4차 보정(2026-07-17, 액션 세트 확정): 어휘와 액션 세트가 바뀌었다.** ⑨ **`install` = enable이 실측됐고**(§3.13), 그것이 §7.4가 `install`을 폐기하며 딛고 선 전제였다 — 전제는 옳았고 **결론이 비약이었다.** `install`/`uninstall`이 돌아오고 `adopt`이 폐기됐다(결정 13 반전). ⑩ **`loadout`과 `preset`은 두 개념이었다** — `_loadout.preset`이 증거인데 §17.2가 하나로 합쳤다. 갈랐다. 액션은 **13개**이고 `apply`는 **`preset`**으로, `add`/`drop`은 **`attach`/`detach`**로 개명됐다. **핵심 메커니즘(§4)에는 네 번째로 영향이 없다.**
 >
+> - **개정2판 5차 보정(2026-07-17, 위상 확정): 다섯 위상과 거처 네이밍.** 스코프 병합이 실측됐고(§4.6.1 — 합집합 + 프로젝트 false 승리), 플러그인이 켜지는 이유가 **다섯 위상**(team·native·resident·booked·walk-in)으로 확정됐다(§1.2.1). resident는 "loadout을 쓴 워크트리마다"로 정직해졌고, `install`은 층위 인자를 요구하며 재실행이 층위 변경이다(결정 38). `attach`/`detach`는 **`equip`/`unequip`**으로 재개명(§17.4 — 부착은 부품 층위, 장착이 로드아웃의 정본 동사). 런타임은 python3 단일(결정 37).
+>
 > **명칭:** 2026-07-17 확정, 4차에 개정. 도구·플러그인·스킬 네임스페이스는 `loadout`, **저장된 항목과 정의 파일은 `preset`/`presets.json`**이다(§17.2 — 둘은 다른 개념이다).
 >
 > **★ 이 문서를 읽는 법:** 여덟 번 뒤집혔고 그 기록을 지우지 않았다. **"정정 기록"이라 표시된 인용 블록은 전부 "한때 확신했다가 실측에 깨진 것"이다.** 결론만 필요하면 건너뛰어도 되지만, **새 결정을 내리기 전에는 읽어라** — 같은 함정이 반복해서 나온다(§8).
@@ -65,7 +67,7 @@ bugfix    → 워크트리 12, 13, 14
 
 ```
 프리셋 backend  =  3, 6, 7                      ← 저장된 정의. 워크트리와 무관
-   + walk-in    =  vercel                       ← 이 워크트리에만 attach 한 것
+   + walk-in    =  vercel                       ← 이 워크트리에만 equip 한 것
 ────────────────────────────────────────
 이 워크트리의 로드아웃 = 3, 6, 7, vercel          ← 실제로 켜진 것
 ```
@@ -90,7 +92,7 @@ mine ┌ native    어디든 무조건                  ← 넓이가 줄어드�
 | **native** | 어디든 무조건 (loadout처럼) | 유저 스코프 enable = 마스터 스위치(§4.6.1 규칙 A) | `presets.json`의 `_native` + 유저 스코프 |
 | **resident** | **loadout을 쓴** 모든 워크트리에 | 엔진의 **모든 쓰기 액션이 실행 시마다 재적용** | `presets.json`의 `_resident` |
 | **booked** | 이 워크트리에, 프리셋에 등록되어 | 걸린 프리셋의 멤버라서 | `presets.json`의 프리셋 정의 |
-| **walk-in** | 이 워크트리에, 임시로 | `attach`로 낱개로 붙임 | `_loadout.walk_in`(워크트리별) |
+| **walk-in** | 이 워크트리에, 임시로 | `equip`으로 낱개 장착 | `_loadout.walk_in`(워크트리별) |
 
 **거처 비유로 읽으면 한 그림이다:** `native`(원주민 — 태생부터 어디든) → `resident`(거주자 — 전입신고한 워크트리마다 산다) → `guest`(손님 — 이 워크트리에 왔다). 손님은 다시 `booked`(예약하고 온 단골 = 저장·반복)와 `walk-in`(예약 없이 그때만 = 임시)으로 갈린다. **loadout 자신이 첫 `native`다** — 그래서 어디서든 부를 수 있다(§10).
 
@@ -1044,7 +1046,7 @@ claude plugin update loadout@terryhong97              # "restart required to app
 
 | 동작 | 확인 |
 |---|---|
-| `install` `preset` `sync` `status` `doctor` `attach` `detach` `list` | 바로 실행 |
+| `install` `preset` `sync` `status` `doctor` `equip` `unequip` `list` | 바로 실행 |
 | `save` `new` `edit` | 바로 실행 + 결과 보고 |
 | `uninstall` `delete` | **확인 필수** |
 
@@ -1224,8 +1226,8 @@ SessionStart 훅이 첫 줄에 상태를 띄운다(§9).
 | | `loadout:sync` | 팀 변경 받기 (skip-worktree가 pull을 막았을 때) |
 | | `loadout:status` | 이 워크트리가 뭘 켜고 있나 (출처별) |
 | | `loadout:doctor [--fix]` | 오타·유저 오염·저장소 local 오염·좀비 점검. `--fix`가 표류 수습 |
-| **임시 조정** | `loadout:attach <plugin@mp>` | **★ 개명**(←`add`). 이 워크트리에만 부착. `_loadout.walk_in`에 기록 |
-| | `loadout:detach <plugin@mp>` | **★ 개명**(←`drop`). 부착 해제 |
+| **임시 조정** | `loadout:equip <plugin@mp>` | **★ 재개명**(`add` →4차 `attach` →5차 `equip`). 이 워크트리에만 장착 = walk-in 생성. `_loadout.walk_in`에 기록 |
+| | `loadout:unequip <plugin@mp>` | **★ 재개명.** 장착 해제 |
 | | `loadout:save <새이름>` | 현재 상태를 새 프리셋으로 (출처 분해) |
 | **정의** | `loadout:list` | 프리셋 목록 |
 | | `loadout:new <이름> [--from=]` | 새 프리셋 (복사 가능) |
@@ -1233,15 +1235,15 @@ SessionStart 훅이 첫 줄에 상태를 띄운다(§9).
 | | `loadout:delete <이름>` | 삭제 (**확인 필수**) |
 | ~~**편입**~~ | ~~`loadout:adopt`~~ | **폐기**(§7.4). `install`이 돌아오면서 대체품이 원본을 밀어낼 수 없게 됐다 |
 
-**`install`과 `attach`는 층이 다르다 — 여기가 이전 판에서 가장 많이 혼동된 지점이다.**
+**`install`과 `equip`은 층이 다르다 — 여기가 이전 판에서 가장 많이 혼동된 지점이다.**
 
 ```
-install   플러그인을 이 컴퓨터에 가져온다 (+ 유저 스코프 OFF)   ← 프리셋 '후보'가 됨. 1회
-attach    이미 설치된 것을 이 워크트리에만 임시로 켠다          ← 프리셋 '밖'. 워크트리별
+install   플러그인을 이 컴퓨터에 가져온다 (+ 층위 배치)          ← 기계 층위. 1회
+equip     이미 설치된 것을 이 워크트리에만 임시로 켠다          ← 프리셋 '밖'(walk-in). 워크트리별
 preset    프리셋을 이 워크트리에 통째로 건다                     ← 프리셋 '안'
 ```
 
-`add`/`drop`이라는 이름이 `install`과 헷갈렸다(사용자 지적). **`attach`/`detach`는 loadout 은유(총기 부착물)에 맞고, `install`과 층이 다름이 어휘로 드러난다.**
+`add`/`drop`(→4차 `attach`/`detach`)이 `install`과 헷갈렸다(사용자 지적 두 번). **`equip`/`unequip`은 loadout의 정본 동사다** — 게임에서 아이템을 로드아웃에 넣는 행위가 장착이고, 네임스페이스(`/loadout:equip`)가 목적어를 주며, "가진 것만 장착할 수 있다"는 `install`과의 선후가 어휘에 박혀 있다(§17.4).
 
 ### 7.1 `sync` — 유일한 정기 유지보수
 
@@ -1275,7 +1277,7 @@ preset    프리셋을 이 워크트리에 통째로 건다                     
    team 5번 제외 ✔      native 8번 제외 ✔      resident 2번 제외 ✔
 ```
 
-**출처 불명**이 안전망이다. 사용자가 `attach`를 안 쓰고 터미널에서 직접 켰거나 파일을 손으로 고쳤다면 여기 잡히며, 반드시 물어봐야 한다.
+**출처 불명**이 안전망이다. 사용자가 `equip`을 안 쓰고 터미널에서 직접 켰거나 파일을 손으로 고쳤다면 여기 잡히며, 반드시 물어봐야 한다.
 
 저장 후 `_loadout`을 `{preset: "backend-plus", walk_in: []}`로 갱신한다. `enabledPlugins`는 한 글자도 안 바뀌므로 **부작용이 없다.** 라벨만 바뀐다.
 
@@ -1615,13 +1617,13 @@ doctor
 22. **테스트는 loadout 저장소가 아니라 실제 프로젝트의 워크트리에서** 한다(§5.3.3).
 23. **릴리스는 네이티브 `claude plugin tag`를 쓴다**(2026-07-17). 자체 버전 동기화 스크립트를 만들지 않는다 — 3곳 중 2곳을 네이티브가 대조하고, 나머지 하나는 어긋나도 표시만 이상하다(§5.4.1). **배포는 `main` push이며 태그는 검증 고리이지 배포 경로가 아니다**(§3.8).
 24. **CI는 첫 릴리스 이후에 붙인다**(2026-07-17). `validate --strict` + `tag --dry-run` + 셸 테스트 + `claude plugin eval`. eval은 **스킬 의도 판정과 오탐 방어를 검증하는 유일한 수단**이라 `tests/`로 대체되지 않는다(§5.4.2).
-25. **`bin/loadout`은 `enable`/`disable`에 `--scope`를 항상 명시한다(auto-detect 금지)**(2026-07-17, 5차 개정). 기본값이 `auto-detect`라(§3.9) 자동 판정에 맡기면 어느 파일에 쓸지 통제할 수 없고, 이 설계 전체가 "어느 스코프에 쓰는가"에 달려 있다. **값은 액션에 따라 다르다** — `preset`/`attach`/`detach` 등 로드아웃 조작은 `project`, **`install`의 뒷정리와 native 편입 두 경로만 `user`.** 그 외 어떤 코드도 유저 스코프에 쓰면 안 되며, **쓰기 직후 검증(§10의 3층 방어와 같은 방식)으로 이를 확인한다.** (이전 판 "항상 project"는 native 위상과 모순이라 개정)
+25. **`bin/loadout`은 `enable`/`disable`에 `--scope`를 항상 명시한다(auto-detect 금지)**(2026-07-17, 5차 개정). 기본값이 `auto-detect`라(§3.9) 자동 판정에 맡기면 어느 파일에 쓸지 통제할 수 없고, 이 설계 전체가 "어느 스코프에 쓰는가"에 달려 있다. **값은 액션에 따라 다르다** — `preset`/`equip`/`unequip` 등 로드아웃 조작은 `project`, **`install`의 뒷정리와 native 편입 두 경로만 `user`.** 그 외 어떤 코드도 유저 스코프에 쓰면 안 되며, **쓰기 직후 검증(§10의 3층 방어와 같은 방식)으로 이를 확인한다.** (이전 판 "항상 project"는 native 위상과 모순이라 개정)
 26. **훅은 `hooks/hooks.json`(선언) + `hooks-handlers/`(핸들러) 구조로 쓴다**(2026-07-17). 스캐폴드 표준이며(§3.9), 런타임이 `hooks/hooks.json`을 스키마 검증한다. 핸들러는 `python3`을 쓴다 — 스캐폴드 기본값 `bun`은 사용자 환경에 없을 수 있고(스캐폴드 주석이 직접 경고), §9.1이 하는 일이 JSON 4개 파싱이라 `python3`이면 충분하다.
 27. **마켓플레이스 엔트리에 `relevance`를 쓰지 않는다**(2026-07-17). 추천 신호(`cli`/`hosts`/`filesRead`/`manifestDeps`/`cwd`)는 특정 스택을 겨냥하는 플러그인용인데, **loadout은 어느 저장소에서든 떠야 한다**(§5.1). 신호가 성립하지 않는다.
 28. **`metadata.version`을 쓰지 않는다**(2026-07-17, 3차). 1:N에서 "마켓플레이스 버전"은 의미가 없고, 참조 사례는 `metadata` 블록 자체가 없다(§3.11). 결과로 version이 2곳으로 줄고 **`tag`·`validate`가 둘 다 대조하므로 사각지대가 0이 된다**(§5.4.1). §16의 리스크 한 항목이 이걸로 사라졌다.
 29. **`README`·`LICENSE`는 플러그인마다 둔다. `CHANGELOG`도 플러그인 단위다. `docs/`는 저장소 루트에 둔다**(2026-07-17, 3차). 앞의 둘은 네이티브 표준이고(40/51, 39/51 — §3.11), `CHANGELOG`는 표준에 없지만(0/51) §1.1의 목표상 필요하며 플러그인 단위여야 1:N에서 의미가 성립한다. `docs/`를 플러그인 안에 넣으면 스캔된다(§5.3).
 31. **`install`/`uninstall`을 둔다. `adopt`을 폐기한다**(2026-07-17, 4차). 결정 13의 반전 — 근거는 §7.4. `install`은 **GitHub 링크를 기본 인자로** 받고(사용자: "99%는 깃헙 링크가 온다"), **멱등하며**(중복 설치 무해 — §3.13 실측), 반드시 **설치 직후 층위 배치**를 한다(5차 보정: guest/resident는 `disable --scope user`, native만 유저 스코프 유지+`_native` 기록 — 결정 38). 바닐라와 갈리는 결정적 지점이다.
-32. **`add`/`drop`을 `attach`/`detach`로 개명한다**(2026-07-17, 4차). `add`가 `install`과 헷갈렸다(사용자 지적). 셋은 층이 다르다 — `install`(이 컴퓨터로 가져옴) / `attach`(이 워크트리에만 임시로) / `preset`(프리셋 통째로). `attach`는 loadout 은유(총기 부착물)에 맞고 `install`과 층이 다름이 어휘로 드러난다.
+32. **`add`/`drop` → ~~`attach`/`detach`~~(4차) → `equip`/`unequip`(5차 재개명).** `add`는 `install`과 헷갈렸고(사용자 지적), `attach`도 어색했다(사용자 지적) — **부착은 부품 층위**(총기에 조준경)의 동사이고, 아이템을 로드아웃에 넣는 정본 동사는 **장착(equip)**이다. 셋은 층이 다르다 — `install`(이 컴퓨터로 가져옴) / `equip`(이 워크트리에만 임시로 = walk-in 생성) / `preset`(프리셋 통째로). 근거·폐기 후보 전체는 §17.4.
 33. **`doctor`에 `--fix`를 둔다**(2026-07-17, 4차). `adopt`의 일괄 수습 역할을 흡수한다. 새 동사가 아니라 플래그라 `doctor` 출력에서 바로 보인다 — 발견 가능성이 오히려 낫다.
 35. **플러그인이 켜지는 이유는 정확히 다섯 위상이다 — team · native · resident · booked · walk-in**(2026-07-17, 5차). 실측(§4.6.1)으로 스코프 병합이 확정됐다 — 유저 true 는 모든 워크트리에 새고(규칙 A), 프로젝트 false 가 유저 true 를 이긴다(규칙 B). `native`(유저 스코프, 어디든)와 `resident`(loadout이 워크트리마다 씀)는 다른 위상이다 — native는 갓 만든 워크트리·메인·비-git 폴더에도 즉시 켜지고 resident는 아니다. loadout은 규칙 A로 부트스트랩되는 **첫 `native`**이고, 다른 유저-스코프-켜짐 플러그인은 doctor가 **세 갈래**(native 유지 / resident 편입 / 끔 — §10.2)로 처리한다. **핵심은 native와 "표류"가 같은 상태이고 `_native` 기록 여부만 다르다는 것.**
 37. **엔진·훅의 런타임은 python3 단일이다**(2026-07-17, 5차). bash는 Windows를 배제하고, node/bun은 설치가 보장되지 않는다. python3는 훅이 이미 요구한다(결정 26). README에 요구사항을 명시하고 **Windows는 known limitation으로 정직하게 문서화한다**(§16).
@@ -1740,7 +1742,7 @@ MCP               → 세션 재시작 필요 (§2.3)
 **그래서 13개 전부 `commands/` 항목을 갖되, 본문만 다르다.**
 
 ```
-preset status list sync doctor attach detach install save
+preset status list sync doctor equip unequip install save
   →  본문에 !`bin/loadout <action> $ARGUMENTS`   (즉시 실행)
 
 new edit delete uninstall
@@ -1767,7 +1769,8 @@ new edit delete uninstall
 | ~~**`/loadout install`, `market add/remove`, `uninstall`**~~ | **★ 폐기 취소(2026-07-17, 4차) — `install`/`uninstall`을 되살린다.** 폐기 근거는 "UI가 압도적으로 편해서 아무도 안 씀"이었는데, **UI는 이 설계가 요구하는 상태(설치 + 유저 스코프 OFF)를 만들 수 없다**(§3.13 실측: 설치가 곧 활성화). **옳은 일을 못 하는 길은 편한 게 아니라 틀린 것이다.** 그리고 "UI를 못 이긴다"에서 "`install`이 쓸모없다"로 간 것이 비약이었다 — 둘은 배타적이지 않다(§7.4). `market add/remove`는 여전히 폐기 — `install`이 GitHub 링크를 받아 내부에서 처리한다 |
 | **`adopt`** | **2026-07-17 4차 폐기.** `install`의 **대체품으로 태어났으므로**(이전 판 §7.4 제목: "왜 `install`/`market`을 대체하나") 원본이 돌아오면 자리가 없다. 하던 일이 전부 주인이 있다 — 발견은 `doctor`, 스코프 정리는 멱등한 `install`, 편입은 `save`/`edit`, `_ignore`는 `_resident`가 흡수, 일괄 수습은 `doctor --fix`. **저작자가 두 번 설명해도 사용자가 두 번 다 용도를 이해하지 못한 것이 신호였다 — 이름이 계속 설명되지 않으면 그 개념을 의심하라** |
 | **`_ignore`** (adopt이 "안 넣음"을 기억하던 것) | `_resident`와 **결과가 같다**(둘 다 모든 워크트리에서 켜짐). 그런데 `_resident`는 loadout이 관리하므로 `doctor`가 경고하지 않고, `_ignore`는 관리 밖이라 매 진단에 다시 걸린다. **관리 밖에 두는 것보다 관리 안에서 "항상 켬"이 언제나 낫다** |
-| **`add` / `drop` 이라는 이름** | `add`가 `install`과 헷갈린다(사용자 지적). 실제 의미는 "이미 설치된 것을 이 워크트리에만 임시로 켜기"라 설치와 층이 다른데 이름이 그걸 안 드러냈다. → **`attach`/`detach`**. `on`/`off`도 검토했으나 임시성이 안 드러나고, `borrow`/`return`은 임시성은 강하나 loadout 은유 밖이다 |
+| **`add` / `drop` 이라는 이름** | `add`가 `install`과 헷갈린다(사용자 지적). 실제 의미는 "이미 설치된 것을 이 워크트리에만 임시로 켜기"라 설치와 층이 다른데 이름이 그걸 안 드러냈다. → 4차에 `attach`/`detach` |
+| **`attach` / `detach` 라는 이름** | **5차 폐기**(사용자 지적: 어색하다). 진단 — **부착(attach)은 부품 층위의 동사**라 로드아웃 세계의 정본 동사가 아니다. 아이템을 로드아웃에 넣는 행위는 **장착(equip)**이다 → `equip`/`unequip`. 함께 검토·폐기: `walkin`/`walkout`(액션=상태 일치는 완벽하나 커맨드 직관 부족), `checkin`/`checkout`(git checkout 충돌), `on`/`off`(범용 토글로 오독), `invite`(booked에 가까움), `clip`/`slot`(타 어휘와 겹침) (§17.4) |
 | **`/loadout remove`** | 워크트리를 지우면 로드아웃도 사라짐. 치울 상태가 없다 |
 | **개정판 §9의 "합집합 계산해서 false로 쓰기"** | 유저 스코프가 전부 OFF라 `true`만 적으면 나머지는 자동으로 꺼짐. 기준선 리셋이 전환도 처리 |
 | **훅을 유저 `settings.json`에 등록** | 좀비 훅 위험. 이 프로젝트에서 직접 목격 (§9.4) |
@@ -1823,7 +1826,7 @@ GitHub 저장소  TerryHong97/claude-plugins             ~/projects/claude-plugi
 정의 파일      presets.json              ~/.claude/loadout/presets.json
 액션 13개      loadout:install, loadout:uninstall,                    ← 가져오기 (★ 4차 신설)
                loadout:preset, loadout:sync, loadout:status, loadout:doctor,
-               loadout:attach, loadout:detach,                        ← 임시 부착 (★ 4차 개명)
+               loadout:equip, loadout:unequip,                        ← 임시 장착 (★ 5차 재개명)
                loadout:save,
                loadout:list, loadout:new, loadout:edit, loadout:delete
                ~~loadout:adopt~~                                       ← ★ 4차 폐기 (§7.4)
@@ -1852,21 +1855,7 @@ GitHub 저장소  TerryHong97/claude-plugins             ~/projects/claude-plugi
 
 - **의미가 정확하다.** "임무에 맞춰 고른 장비 세트" — 실제 동작과 일치한다. `preset`("미리 맞춰둔 설정값")은 카메라 프리셋을 연상시켜 실제보다 축소해 말하고, `profile`은 '사용자 프로필'과 겹친다. `mode`는 도구/설치 측면을 못 담고, `env`는 환경변수·conda와, `workspace`는 Claude Code가 이미 느슨히 쓰는 말과 겹친다.
 - **충돌이 없다.** Claude Code·git·npm 어디에도 이 개념이 없다.
-- **주변 어휘와 은유가 맞는다.** `attach`·`detach`(부착물 장착·해제) / `walk-in`(부착된 것) / 위상은 거처 계열(native·resident·guest) — §17.5. ~~`adopt`(노획물 편입)~~은 폐기됐다(§7.4).
-
-### 17.4 세 층을 어휘로 가른다 (2026-07-17, 4차)
-
-사용자가 `add`를 `install`로 오해했다. **이름이 층을 안 드러냈기 때문이다.**
-
-```
-install   플러그인을 이 컴퓨터로 가져온다 (+ 유저 스코프 OFF)    1회. 프리셋 '후보'가 됨
-attach    이미 설치된 것을 이 워크트리에만 임시로 켠다           워크트리별. 프리셋 '밖'(walk-in)
-apply     프리셋을 이 워크트리에 통째로 건다                      워크트리별. 프리셋 '안'
-```
-
-**`add`는 셋 중 어느 것이든 될 수 있는 단어였다.** `attach`는 아니다 — 부착물은 **본체가 이미 있어야** 붙일 수 있으므로 `install`과의 선후가 어휘에 박혀 있고, **뗄 것을 전제**하므로 임시성도 담긴다. 그리고 `preset`(세트 전체)와 `attach`(낱개 하나)의 크기 차이도 드러난다.
-
-**폐기한 후보:** `on`/`off`(임시성이 안 드러나고 너무 일반적), `borrow`/`return`(임시성은 가장 강하나 loadout 은유 밖 — 빌려주는 주체가 없다), `try`/`drop`(비대칭이고 `try`에 "되돌린다"는 뜻이 없다).
+- **주변 어휘와 은유가 맞는다.** `equip`·`unequip`(장비 장착·해제 — 게임의 정본 동사) / `walk-in`(장착된 것의 위상) / 위상은 거처 계열(native·resident·guest) — §17.5. ~~`adopt`(노획물 편입)~~은 폐기됐다(§7.4).
 - **비용:** 게임 용어라 공개 시 README 한 줄의 설명이 필요하다. 감수한다.
 
 ### 17.2 도구와 항목을 가른다 — `loadout` ≠ `preset` (2026-07-17, 4차 반전)
@@ -1875,7 +1864,7 @@ apply     프리셋을 이 워크트리에 통째로 건다                     
 
 ```
 preset    저장된 이름 붙은 정의            "backend 프리셋"       ← presets.json 안의 항목
-walk-in   프리셋 밖에서 attach 한 낱개      "vercel 을 붙여뒀다"
+walk-in   프리셋 밖에서 equip 한 낱개       "vercel 을 장착해뒀다"
 loadout   이 워크트리에 실제로 걸린 구성    = preset + walk-in    ← 도구 이름이기도 하다
 ```
 
@@ -1904,7 +1893,7 @@ loadout   이 워크트리에 실제로 걸린 구성    = preset + walk-in    �
 | 만지는 것 | 액션 |
 |---|---|
 | **preset** (저장된 정의·묶음) | `preset <이름>` · `list` · `new` · `edit` · `delete` |
-| **walk-in** | `attach` · `detach` |
+| **walk-in** | `equip` · `unequip` |
 | **native / resident** (위상) | `doctor` 의 세 갈래 (§10.2) |
 | 현재 **loadout** → 새 **preset** | `save <이름>` |
 | 현재 **loadout** (booked + walk-in) | `status` |
@@ -1938,6 +1927,24 @@ loadout   이 워크트리에 실제로 걸린 구성    = preset + walk-in    �
 **그리고 자동완성은 이름 기반이다.** `/loadout:` 뒤에 나열되는 것이 이름이므로 **짧고 자연스러운 이름이 오히려 유리하다.** 하위 스킬을 살린 이유가 발견 가능성인데(§5.6), 이름을 비틀면 그 이유를 스스로 깎는다.
 
 **즉 예고된 조건문이 절반만 맞았다.** "description으로 옮긴다"는 옳았고 "그러면 이름도 재검토"는 틀렸다 — **두 가지가 연동된다고 본 것이 오해였고, 실은 독립이었다.**
+
+### 17.4 세 층을 어휘로 가른다 — `install` / `equip` / `preset` (4차, 5차 개정)
+
+사용자가 `add`를 `install`로 오해했다. **이름이 층을 안 드러냈기 때문이다.**
+
+```
+install   플러그인을 이 컴퓨터로 가져온다 (+ 층위 배치)          1회. 기계 층위
+equip     이미 설치된 것을 이 워크트리에만 임시로 켠다           워크트리별. 프리셋 '밖'(walk-in)
+preset    프리셋을 이 워크트리에 통째로 건다                      워크트리별. 프리셋 '안'
+```
+
+**`add`는 셋 중 어느 것이든 될 수 있는 단어였다.** `equip`은 아니다 — 장비는 **가지고 있어야**(= 설치돼 있어야) 장착할 수 있으므로 `install`과의 선후가 어휘에 박혀 있고, 장착의 목적지는 항상 **지금 입고 있는 것**(현재 로드아웃)이지 저장된 정의가 아니므로 `edit`(프리셋 정의에 추가)와도 갈린다. `preset`(세트 전체)과 `equip`(아이템 하나)의 크기 차이도 드러난다.
+
+> **정정 기록(2026-07-17, 5차) — `attach` → `equip`:** 4차는 이 자리를 `attach`/`detach`로 정하며 "총기 부착물 은유에 맞다"를 근거로 들었다. **사용자가 어색함을 짚었고, 진단하니 그 근거가 부정확했다** — 게임에서 attach는 총기에 조준경을 다는 **부품 층위**의 동사다. 아이템을 로드아웃에 넣는 행위의 정본 동사는 **equip(장착)**이고, 우리가 다루는 것은 플러그인 하나 = 아이템이다. **은유를 쓰려면 그 세계의 정본 어휘를 써야 한다** — 같은 세계의 비슷한 단어로는 부족하다.
+>
+> **커맨드와 위상의 어휘가 다른 계열인 것은 결함이 아니라 분업이다.** 커맨드는 조작 어휘(장비 계열 — `/loadout:equip`), `status` 출력은 상태 어휘(거처 계열 — `walk-in`)이고, 둘은 description 한 줄("equips it here as a walk-in — dropped when you switch presets")에서 만난다. 두 계열을 하나로 합치는 유일한 길이던 `walkin`/`walkout`은 커맨드 직관 부족으로 탈락했다(사용자 판정).
+
+**폐기한 후보 전체:** `on`/`off`(범용 토글로 오독 — booked·team도 끌 수 있어 보임), `add`/`drop`(install 혼동은 완화됐으나 "프리셋에 add" = `edit`의 일로 읽히는 모호성이 남음), `walkin`/`walkout`(위), `checkin`/`checkout`(git checkout과 정면 충돌), `borrow`/`return`(빌려주는 주체가 없음), `invite`/`dismiss`(초대받은 손님은 booked에 가까움), `clip`/`unclip`·`slot`/`unslot`(타 어휘와 겹치거나 부자연), `try`/`drop`(비대칭).
 
 ### 17.5 위상 이름 — 거처 계열 (2026-07-17, 5차 확정)
 

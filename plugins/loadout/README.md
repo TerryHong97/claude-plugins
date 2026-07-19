@@ -48,10 +48,10 @@ No state file. No daemon. No fork of anything.
 ## Usage
 
 ```bash
-/loadout apply backend      # this worktree runs backend now
-/loadout status             # what's on, and who turned it on
-/loadout add vercel@...     # just here, just for now
-/loadout save backend-plus  # that combination was good
+/loadout:preset backend      # this worktree runs backend now
+/loadout:status              # what's on, and why each plugin is on
+/loadout:equip vercel@...    # just here, just for now (a walk-in)
+/loadout:save backend-plus   # that combination was good
 ```
 
 ## Install

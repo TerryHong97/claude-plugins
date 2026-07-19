@@ -25,14 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tiers: a plugin is on for exactly one of five reasons, named as residency —
   **team** (committed by the team), **native** (everywhere, like loadout itself),
   **resident** (every worktree you work in), **booked** (a member of the applied preset),
-  **walk-in** (attached here, ad hoc). Two levels, kept distinct: `preset` names the saved
+  **walk-in** (equipped here, ad hoc). Two levels, kept distinct: `preset` names the saved
   bundle; `booked` is a plugin's status when it comes from one. Data keys: `_native`,
   `_resident`, `_loadout.{preset, walk_in}`. `native` is what makes loadout able to bootstrap
   itself, and the one place user scope stays on.
 - Actions: `apply` → `preset` (it sets the `_loadout.preset` field, and the name now says
-  so). `add`/`drop` → `attach`/`detach` (they produce walk-ins), which `add` was not — it read
-  as `install`, and the three layers needed separating: install (onto the machine), attach
-  (this worktree only), preset (the whole set).
+  so). `add`/`drop` → `equip`/`unequip` (they produce walk-ins): `add` read as `install`, and
+  the three layers needed separating — install (onto the machine), equip (this worktree
+  only), preset (the whole set). Equip is the loadout world's canonical verb for putting an
+  item on.
 - Moved into a multi-plugin marketplace. The repository is now
   `TerryHong97/claude-plugins`, holding marketplace `terryhong97` with one directory
   per plugin; `plugins/loadout/` is the first. The marketplace name is unchanged, so
