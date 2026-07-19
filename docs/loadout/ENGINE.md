@@ -42,14 +42,17 @@ ${CLAUDE_PLUGIN_ROOT}/bin/loadout <action> [args...] [flags...]
 
 **코드 목록:** `TIER_REQUIRED` `CONFIRM_REQUIRED` `CHOICE_REQUIRED` `UNKNOWN_ORIGIN` (이상 exit 2) / `NOT_A_WORKTREE` `MAIN_WORKTREE` `NO_PRESET_NAME` `UNKNOWN_PRESET` `NOT_INSTALLED` `NOT_A_WALKIN` `NAME_TAKEN` `SELF_PROTECT` (이상 exit 3) / `GIT_ERROR` `CLI_ERROR` (exit 1)
 
-### 0.4 상태는 파일에서 읽고, 변경은 CLI로 한다
+### 0.4 상태는 파일에서 읽고, 변경은 파일(내 것)과 CLI(공용)로 나눠 쓴다
 
 | | 수단 |
 |---|---|
 | 읽기 | `installed_plugins.json` · `<CFG>/settings.json` · `presets.json` · `<wt>/.claude/settings.json` · `git show HEAD:` |
-| 쓰기 | `claude plugin enable/disable/install/uninstall/marketplace` + git(`update-index`, exclude) + `_loadout`/`presets.json` 직접 편집 |
+| 쓰기 — **워크트리 파일**(내 것) | `<wt>/.claude/settings.json`(`enabledPlugins` + `_loadout`)·`presets.json` **직접 원자적 편집** + git(`update-index`, exclude) |
+| 쓰기 — **공용 파일** | `<CFG>/settings.json`(유저 스코프 켜기/끄기)·설치 상태는 `claude plugin enable/disable/install/uninstall/marketplace` |
 
-**`<CFG>` = `$CLAUDE_CONFIG_DIR`(설정 시) 또는 `~/.claude`** — CLI가 쓰는 곳과 같은 곳을 읽어야 하기 때문(보정 2026-07-19: `CLAUDE_CONFIG_DIR`가 플러그인 파일까지 완전 격리함을 실측 — 통합 테스트의 격리 수단이기도 하다). `presets.json` 경로도 `<CFG>/loadout/presets.json`. CLI stdout을 상태 파악에 파싱하지 않는다 — 실행 후 파일을 다시 읽어 검증한다. `--scope`는 항상 명시(결정 25): 로드아웃 조작은 `project`, **install 층위 배치·native 편입만 `user`**, 직후 유저 파일 무결성 검증.
+**워크트리 스코프 enabledPlugins는 CLI가 아니라 파일에 직접 쓴다**(보정 2026-07-19, 계약 정정 3). 근거 셋: (1) §0.5.5가 미지 키 보존을 요구하는데 이는 직접 read-modify-write를 전제한다. (2) `preset`의 "기준선 리셋 + 정확한 최종 집합 + 같은 파일 안 `_loadout` 동시 갱신"은 플러그인별 `enable/disable` 반복으로는 리셋이 불가능하다 — 전체 파일 재작성이라야 한다. (3) `claude plugin enable <id> --scope project`가 **오직** `<wt>/.claude/settings.json`의 `enabledPlugins` 불리언만 뒤집고 `installed_plugins.json`·유저 설정에 **부수 효과가 없음**을 격리 실측(2026-07-19) — 미설치 id도 검증 없이 `true`가 됨. 즉 직접 쓰기가 만드는 파일은 CLI가 만드는 파일과 **자소 단위로 동일**하고, 놓칠 부기(bookkeeping)가 없다. **공용 `<CFG>/settings.json`은 계속 CLI로** 만진다(다른 키가 많은 전역 파일이라 CLI의 안전한 read-modify-write에 맡긴다).
+
+**`<CFG>` = `$CLAUDE_CONFIG_DIR`(설정 시) 또는 `~/.claude`** — CLI가 쓰는 곳과 같은 곳을 읽어야 하기 때문(보정 2026-07-19: `CLAUDE_CONFIG_DIR`가 플러그인 파일까지 완전 격리함을 실측 — 통합 테스트의 격리 수단이기도 하다). `presets.json` 경로도 `<CFG>/loadout/presets.json`. CLI stdout을 상태 파악에 파싱하지 않는다 — 실행 후 파일을 다시 읽어 검증한다. `--scope`는 항상 명시(결정 25): 워크트리 파일 직접 쓰기는 개념상 `project` 스코프, **CLI 호출은 install 층위 배치·native 편입만 `user`**, 직후 유저 파일 무결성 검증.
 
 ### 0.5 모든 쓰기 액션의 공통 후처리 (순서 고정)
 
