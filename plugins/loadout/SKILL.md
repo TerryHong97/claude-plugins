@@ -34,22 +34,37 @@ A plugin can be on for one of five reasons — its **status**: `team` (the team 
 `native` (on everywhere, like loadout itself), `resident` (on in every worktree you work in),
 `booked` (a member of the applied preset), or `walk-in` (equipped here, ad hoc). Note the two
 levels: **preset** names the saved bundle; **booked** is a plugin's status when it comes from
-one. `status` reports each plugin by its status; `doctor` uses them too.
-
-> **Status: skeleton.** `bin/loadout` is not implemented yet. See `docs/loadout/DESIGN.md`.
+one. `status` reports each plugin by its status; `doctor` uses them too. The full tier
+model and how to answer "why is this on?" live in [references/tiers.md](references/tiers.md).
 
 ## How this skill works
 
 Do **not** re-implement the logic here. Read the user's intent, then call the engine
-once and report what it returns:
+once and report what it returns. For actions you parse, pass `--json`:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/bin/loadout <intent> [args...]
+${CLAUDE_PLUGIN_ROOT}/bin/loadout <intent> [args...] --json
 ```
 
 The engine is the only thing that touches files, git index bits, or plugin state. It is
-deterministic and idempotent; this skill is not. If the engine returns an error, relay it
-verbatim rather than working around it.
+deterministic and idempotent; this skill is not. Output is English — translate it into the
+user's language.
+
+### The engine never asks — it refuses with a code
+
+When an action needs a decision from the user, the engine does not prompt; it **refuses
+with exit 2** and a machine code, so you ask and re-run with a flag. Exit 3 means the place
+or state is wrong (relay, do not retry); exit 1 is an unexpected failure (relay verbatim).
+The codes and the exact question/flag for each are in
+[references/errors.md](references/errors.md) — read it whenever a call returns a
+`REFUSED` line. In short:
+
+- `TIER_REQUIRED` / `CHOICE_REQUIRED` → ask, re-run `install …`
+- `CONFIRM_REQUIRED` → confirm the loss shown in `data`, re-run with `--yes`
+- `UNKNOWN_ORIGIN` → ask which to keep, re-run `save … --with …`
+
+Conflict behaviour (`mode`, `onConflict`, what "blocked by team" means) is documented in
+[references/conflicts.md](references/conflicts.md).
 
 ## Intents
 
