@@ -168,6 +168,44 @@ aj "zombie gone after fix"   "json.load(open('$CFG/loadout/presets.json'))['pres
 fx_cleanup
 fi
 
+# ---------------------------------------------------------------- M6 hook
+if group M6 || [ -z "$ONLY" ]; then
+echo "M6 — SessionStart hook (5 judgments, file-only)"
+HOOK="$PLUGIN_ROOT/hooks-handlers/session-start.py"
+runhook() { echo "{\"cwd\":\"$1\",\"source\":\"startup\"}" | \
+  CLAUDE_CONFIG_DIR="$CFG" CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" python3 "$HOOK"; }
+hookhas() {  # hookhas <desc> <substr> <cwd>
+  local desc=$1 sub=$2 cwd=$3
+  local o; o="$(runhook "$cwd")"
+  if printf '%s' "$o" | SUB="$sub" python3 -c \
+     'import sys,json,os; c=json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"]; sys.exit(0 if os.environ["SUB"] in c else 7)' 2>/dev/null
+  then ok "$desc"; else bad "$desc" "no {$sub} :: ${o:-<silent>}"; fi
+}
+fx_init
+fx_installed a@m
+fx_presets '{"presets":{"p":["a@m"]},"_resident":[],"_native":[]}'
+fx_wt '{"enabledPlugins":{"a@m":true},"_loadout":{"preset":"p","walk_in":[],"mode":"exclusive","onConflict":"team"}}'
+if [ -z "$(runhook "$WT")" ]; then ok "healthy worktree is silent"; else bad "healthy silent" "spoke"; fi
+
+fx_wt '{"enabledPlugins":{}}'
+hookhas "J1 loadout vanished" "no loadout yet" "$WT"
+
+fx_user_true stray@x
+fx_presets '{"presets":{"p":["ghost@gone"]},"_resident":[],"_native":[]}'
+fx_wt '{"enabledPlugins":{},"_loadout":{"preset":"p","walk_in":[],"mode":"exclusive","onConflict":"team"}}'
+hookhas "J2 stray user-scope" "unmanaged" "$WT"
+hookhas "J3 zombie id" "uninstalled" "$WT"
+
+mkdir -p "$REPO/.claude"
+printf '%s\n' '{"enabledPlugins":{},"_loadout":{"preset":"p","walk_in":[],"mode":"exclusive","onConflict":"team"}}' > "$REPO/.claude/settings.json"
+hookhas "J4 main polluted" "main worktree carries" "$REPO"
+
+fx_wt '{"enabledPlugins":{},"_loadout":{"preset":"p","walk_in":[],"mode":"exclusive","onConflict":"team"}}'
+printf '%s\n' '{"enabledPlugins":{"x@y":true}}' > "$WT/.claude/settings.local.json"
+hookhas "J5 settings.local pollution" "settings.local.json" "$WT"
+fx_cleanup
+fi
+
 echo "----------------------------------------"
 printf 'passed %d, failed %d\n' "$PASS" "$FAIL"
 rm -f "$OUTF"
