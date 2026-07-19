@@ -6,30 +6,39 @@ A small marketplace of [Claude Code](https://claude.com/claude-code) plugins.
 claude plugin marketplace add TerryHong97/claude-plugins
 ```
 
+Then install any plugin below with `claude plugin install <name>@terryhong97`, or browse
+them in `/plugin > Discover`.
+
 ## Plugins
 
-| Plugin | What it does | Status |
+| Plugin | | |
 |---|---|---|
-| [**loadout**](plugins/loadout) | Enable a different set of plugins in each git worktree. One repository, many loadouts. | Early — design done, engine not written |
+| [**loadout**](plugins/loadout) | A different set of plugins per git worktree. | `v0.1.0` |
 
-Install one with:
-
-```bash
-claude plugin install loadout@terryhong97
-```
+Each plugin's own README has the details; this table is just the index.
 
 ## Layout
 
 ```
-.claude-plugin/marketplace.json   the marketplace: which plugins live here
+.claude-plugin/marketplace.json   the catalog: which plugins live here + their blurbs
 plugins/<name>/                   one directory per plugin, each with its own
                                   README, LICENSE, CHANGELOG, and version
-docs/<name>/                      design documents, kept out of the plugin
+docs/<name>/                      design & engineering docs, kept out of the plugin
                                   directories so they aren't scanned as components
 ```
 
 Each plugin is versioned and tagged on its own (`loadout--v0.1.0`); there is no
-repository-wide version.
+repository-wide version. Publishing is a push to `main`.
+
+## Developing
+
+```bash
+claude plugin validate --strict .                # the marketplace manifest
+claude plugin validate --strict plugins/loadout  # a plugin manifest
+bash tests/run.sh                                # loadout's test suite
+```
+
+Contributions and bug reports are welcome via issues and pull requests.
 
 ## License
 
