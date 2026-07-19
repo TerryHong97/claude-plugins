@@ -56,6 +56,7 @@ aj "sort: native before team" "[p['tier'] for p in o['plugins']].index('native')
 fx_presets '{"presets":{"backend":["feature-dev@cp"]},"_resident":["superpowers@cp"],"_native":[]}'
 aj "UNRECORDED_NATIVE anomaly" "any(a['code']=='UNRECORDED_NATIVE' and a['id']=='awesome@x' for a in o['anomalies'])" -- lo status
 aj "list marks applied backend" "next(p for p in o['presets'] if p['name']=='backend')['applied']==True" -- lo list
+aj "list shows preset members"  "next(p for p in o['presets'] if p['name']=='backend')['members']==['feature-dev@cp']" -- lo list
 # list now also surfaces installed candidates (the pool you can put in a preset)
 aj "list shows installed candidates"  "len(o['installed'])==6"                                                    -- lo list
 aj "candidate role: in backed preset" "next(c for c in o['installed'] if c['id']=='feature-dev@cp')['presets']==['backend']" -- lo list

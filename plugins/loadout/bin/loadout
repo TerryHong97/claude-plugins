@@ -541,10 +541,19 @@ def cmd_list(st: State, args):
         missing = [m for m in members if not st.is_installed(m)]
         mark = "●" if (st.in_worktree and nm == st.preset_name) else " "
         n = len(members)
-        note = f" ({len(missing)} not installed: {', '.join(missing)})" if missing else ""
-        lines.append(f"  {mark} {nm:<10} {n} plugin{'s' if n != 1 else ''}{note}")
+        lines.append(f"  {mark} {nm}  ({n} plugin{'s' if n != 1 else ''})")
+        for i, m in enumerate(members):
+            branch = "└─" if i == len(members) - 1 else "├─"
+            tag = "  (not installed)" if m in missing else ""
+            lines.append(f"      {branch} {m}{tag}")
         payload["presets"].append(
-            {"name": nm, "count": n, "applied": mark == "●", "missing": missing}
+            {
+                "name": nm,
+                "count": n,
+                "applied": mark == "●",
+                "members": members,
+                "missing": missing,
+            }
         )
 
     lines.append("")
