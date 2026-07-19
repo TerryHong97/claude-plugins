@@ -20,15 +20,21 @@ A **preset** is a named set of plugins for one kind of work. Putting one on a wo
 enables exactly those plugins **there and nowhere else** — other worktrees of the same
 repository are untouched.
 
-A **loadout** is what a worktree actually has on: its preset, plus anything attached to it
-on the side.
+A **loadout** is what a worktree actually has on: its preset, plus any walk-ins attached to
+it on the side.
 
 ```
 preset backend  =  feature-dev, vercel, supabase     saved definition, worktree-agnostic
-     + extra    =  frontend-design                   attached here only
+     + walk-in  =  frontend-design                   attached here only
 ─────────────────────────────────────────────────
 this worktree's loadout = all four
 ```
+
+A plugin can be on for one of five reasons — its **status**: `team` (the team committed it),
+`native` (on everywhere, like loadout itself), `resident` (on in every worktree you work in),
+`booked` (a member of the applied preset), or `walk-in` (attached here, ad hoc). Note the two
+levels: **preset** names the saved bundle; **booked** is a plugin's status when it comes from
+one. `status` reports each plugin by its status; `doctor` uses them too.
 
 > **Status: skeleton.** `bin/loadout` is not implemented yet. See `docs/loadout/DESIGN.md`.
 
@@ -64,7 +70,7 @@ before routing:
 | `sync` | Pull the team's changes into this worktree, keeping the loadout. |
 | `status` | What is enabled here, and where each plugin came from. |
 | `doctor [--fix]` | Find typos, zombie ids, and settings that defeat loadouts. `--fix` repairs drift. |
-| `attach <plugin@marketplace>` | Turn one installed plugin on in this worktree only. |
+| `attach <plugin@marketplace>` | Turn one installed plugin on in this worktree only — it becomes a **walk-in** (dropped when you switch presets, unless `--keep-walkins`). |
 | `detach <plugin@marketplace>` | Undo an `attach`. |
 | `save <name>` | Save this worktree's current loadout as a new preset. |
 | `list` | List defined presets. |

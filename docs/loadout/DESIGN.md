@@ -20,7 +20,7 @@
 
 ## 0. 요약
 
-1. **프리셋 = 업무별 플러그인 묶음. 로드아웃 = 이 워크트리에 실제로 걸린 것(= 프리셋 + extra).** 워크트리마다 다른 프리셋을 건다. 저장소는 하나로 유지한다. **둘은 다른 개념이다**(§17.2 — 4차에 갈랐다).
+1. **프리셋 = 업무별 플러그인 묶음. 로드아웃 = 이 워크트리에 실제로 걸린 것(= 프리셋 + walk-in).** 워크트리마다 다른 프리셋을 건다. 저장소는 하나로 유지한다. **둘은 다른 개념이다**(§17.2 — 4차에 갈랐다).
 2. **메커니즘:** 워크트리의 `.claude/settings.json`에 `enabledPlugins`를 `--scope project`로 쓰고, git에서 숨긴다(tracked면 `skip-worktree`, untracked면 `.git/info/exclude`). 팀이 커밋한 원본이 깨끗한 기준선 역할을 한다.
 3. **개정판과 달라진 점:** 개정판은 `settings.local.json`(local 스코프)을 쓰려 했으나, **local은 워크트리별이 아니라 저장소별**이라 격리가 0이었다. 실측으로 반증하고 `project` 스코프로 교체했다. 반증된 전제가 총 넷이다(§2).
 4. **배포:** GitHub 저장소 `TerryHong97/claude-plugins`가 마켓플레이스 `terryhong97` 하나를 담고, 그 안에 플러그인이 **여럿** 들어간다(`plugins/loadout/`이 첫 번째) → `loadout@terryhong97`. 개발은 `~/projects/claude-plugins/plugins/loadout` → `~/.claude/skills/loadout` 심볼릭 링크로 한다(§5.2~5.4).
@@ -59,18 +59,49 @@ bugfix    → 워크트리 12, 13, 14
 
 ### 1.2 프리셋과 로드아웃 — 두 개념이다
 
-**프리셋:** 공개 GitHub에 있는 남이 만든 플러그인 여러 개를 주제별로 골라 **이름 붙여 묶은 그룹.** 직접 만든 플러그인 하나가 아니다. `presets.json`에 저장된다.
+**프리셋(preset):** 공개 GitHub에 있는 남이 만든 플러그인 여러 개를 주제별로 골라 **이름 붙여 묶은 그룹.** 직접 만든 플러그인 하나가 아니다. `presets.json`에 저장된다. **예약 시트(booking sheet)로 생각하면 된다** — 아래 §1.2.2가 이 비유를 완성한다.
 
-**로드아웃:** 그 워크트리에 **실제로 걸려 있는 구성.** 프리셋 하나에 낱개로 붙인 것(`extra`)이 더해진 결과다.
+**로드아웃(loadout):** 그 워크트리에 **실제로 걸려 있는 구성.** 프리셋 하나에 낱개로 붙인 것(walk-in)이 더해진 결과다.
 
 ```
 프리셋 backend  =  3, 6, 7                      ← 저장된 정의. 워크트리와 무관
-   + extra      =  vercel                       ← 이 워크트리에만 attach 한 것
+   + walk-in    =  vercel                       ← 이 워크트리에만 attach 한 것
 ────────────────────────────────────────
 이 워크트리의 로드아웃 = 3, 6, 7, vercel          ← 실제로 켜진 것
 ```
 
-**설계의 자료구조가 이 구분을 그대로 담는다:** `_loadout: {preset: "backend", extra: ["vercel@…"]}`. 개정2판 3차까지는 둘을 "로드아웃" 하나로 불렀고, 그 결과가 **자기 안에 자기가 아닌 것을 담은 `_loadout.preset` 필드**였다(§17.2 정정 기록).
+**설계의 자료구조가 이 구분을 그대로 담는다:** `_loadout: {preset: "backend", walk_in: ["vercel@…"]}`. 개정2판 3차까지는 둘을 "로드아웃" 하나로 불렀고, 그 결과가 **자기 안에 자기가 아닌 것을 담은 `_loadout.preset` 필드**였다(§17.2 정정 기록).
+
+### 1.2.1 다섯 위상 — 플러그인이 왜 켜지나 (★ 핵심 모델, 2026-07-17 5차 확정)
+
+**한 워크트리에서 플러그인이 켜지는 이유는 정확히 다섯 가지다.** 이것이 이 도구의 핵심 분류다. 실측된 스코프 병합 규칙(§4.6.1) 위에 선다.
+
+```
+team | mine                                    ← 권한: 팀이 정하나, 내가 정하나
+mine ┌ native    어디든 무조건                  ← 넓이가 줄어드는 순서
+     ├ resident  워크트리라면 무조건
+     └ guest ┌ booked   프리셋에 등록됨 (저장·반복)    ← "이 워크트리" 안에서
+             └ walk-in  임시로 붙임 (일회)             저장이냐 임시냐
+```
+
+| 위상 | 뜻 | 어떻게 켜지나 | 저장 위치 |
+|---|---|---|---|
+| **team** | 팀이 커밋한 바탕 | 팀이 `.claude/settings.json`에 커밋 | git(팀 소유). **내가 관리 안 함** |
+| **native** | 어디든 무조건 (loadout처럼) | 유저 스코프 enable = 마스터 스위치(§4.6.1 규칙 A) | `presets.json`의 `_native` + 유저 스코프 |
+| **resident** | 내가 일하는 모든 워크트리에 | loadout이 워크트리마다 프로젝트 스코프에 씀 | `presets.json`의 `_resident` |
+| **booked** | 이 워크트리에, 프리셋에 등록되어 | 걸린 프리셋의 멤버라서 | `presets.json`의 프리셋 정의 |
+| **walk-in** | 이 워크트리에, 임시로 | `attach`로 낱개로 붙임 | `_loadout.walk_in`(워크트리별) |
+
+**거처 비유로 읽으면 한 그림이다:** `native`(원주민 — 태생부터 어디든) → `resident`(거주자 — 워크트리마다 산다) → `guest`(손님 — 이 워크트리에 왔다). 손님은 다시 `booked`(예약하고 온 단골 = 저장·반복)와 `walk-in`(예약 없이 그때만 = 임시)으로 갈린다. **loadout 자신이 첫 `native`다** — 그래서 어디서든 부를 수 있다(§10).
+
+**두 층위를 구분하라 — 여기가 가장 헷갈리는 지점이다.**
+
+```
+그릇(명사)    preset       "backend 프리셋" = 예약 시트(묶음) 그 자체
+멤버 상태     booked …     "vercel 은 booked 다" = 그 플러그인이 왜 켜졌나
+```
+
+**`preset`은 묶음의 이름으로 그대로 살아 있다** — `presets.json`, `/loadout:preset` 명령, `list`/`new`/`edit`/`delete`, `_loadout.preset` 필드가 전부 이 "그릇"을 다룬다. 반면 `native`/`resident`/`booked`/`walk-in`/`team`은 **플러그인의 상태**를 말한다(주로 `status`·`doctor` 출력에서). 예약 시트가 `preset`이고, 그 시트에 오른 플러그인이 `booked`다.
 
 ### 1.3 왜 필요한가
 
@@ -737,7 +768,7 @@ Claude Code는 `settings.json`의 미지의 키를 무시하고, `claude plugin 
   "enabledPlugins": { ... },                    // 로드아웃 결과
   "_loadout": {                                 // 내 메타데이터
     "preset": "backend",
-    "extra": ["vercel@claude-plugins-official"],
+    "walk_in": ["vercel@claude-plugins-official"],
     "mode": "exclusive",
     "onConflict": "team"
   }
@@ -748,7 +779,7 @@ Claude Code는 `settings.json`의 미지의 키를 무시하고, `claude plugin 
 
 - `status`가 출처별로 보고할 수 있다
 - **조용한 증발 감지가 확실해진다** — `_loadout` 키의 유무가 명확한 마커
-- `save`가 로드아웃/extra를 구분해 추출할 수 있다
+- `save`가 booked/walk-in 을 구분해 추출할 수 있다(§7.2)
 
 ### 4.6 우선순위 사슬
 
@@ -773,11 +804,11 @@ user  <  project  <  local
                    → 유저로 켜진 것도 워크트리에서 명시적 false 로 끌 수 있다
 ```
 
-**규칙 A가 `loadout`을 부트스트랩한다.** loadout을 유저 스코프에 켜면 새 워크트리·메인·아무 설정 없는 폴더에도 자동으로 존재한다 — 그래야 어디서든 `/loadout`을 부른다. **이것이 loadout이 유저 스코프 예외인 유일한 이유이자 유일한 방법이다**(§10). `_always`(=loadout이 프로젝트 스코프에 true를 씀)로는 자기를 못 켠다 — 켜려면 이미 실행 중이어야 하는 순환이다.
+**규칙 A가 `loadout`을 부트스트랩한다.** loadout을 유저 스코프에 켜면 새 워크트리·메인·아무 설정 없는 폴더에도 자동으로 존재한다 — 그래야 어디서든 `/loadout`을 부른다. **이것이 loadout이 유저 스코프 예외인 유일한 이유이자 유일한 방법이다**(§10). `_resident`(=loadout이 프로젝트 스코프에 true를 씀)로는 자기를 못 켠다 — 켜려면 이미 실행 중이어야 하는 순환이다.
 
 **규칙 B가 §10을 실재 위험으로 만든다.** 팀 원본에 `loadout: false`가 있으면(또는 리셋 버그로 그렇게 쓰이면) **프로젝트 false가 유저 true를 이겨 loadout이 자기를 끈다.** 실측으로 `feature-dev`에서 확인했고, 같은 규칙이 loadout에도 적용된다. §10은 편집증이 아니라 도달 가능한 실패에 대한 방어다.
 
-**규칙 A가 "다른 유저-스코프-켜짐 플러그인"을 이상 상태로 만든다.** loadout 아닌 무언가가 유저 스코프에 켜져 있으면 **모든 워크트리에 새어** 프리셋 격리를 깬다. 그리고 "없음 = 꺼짐"이라는 이 설계의 단순함을 무너뜨린다 — 격리하려면 규칙 B로 매 워크트리에 명시적 false를 써야 하는데, 그건 쓰기 폭증이다. **해소는 `_always` 편입**(§10.1).
+**규칙 A가 "다른 유저-스코프-켜짐 플러그인"을 이상 상태로 만든다.** loadout 아닌 무언가가 유저 스코프에 켜져 있으면 **모든 워크트리에 새어** 프리셋 격리를 깬다. 그리고 "없음 = 꺼짐"이라는 이 설계의 단순함을 무너뜨린다 — 격리하려면 규칙 B로 매 워크트리에 명시적 false를 써야 하는데, 그건 쓰기 폭증이다. **해소는 `_resident` 편입**(§10.1).
 
 ---
 
@@ -1123,7 +1154,7 @@ This skill only changes which plugins are enabled in one worktree; it never edit
 
 ```json
 {
-  "_always": ["superpowers@claude-plugins-official"],
+  "_resident": ["superpowers@claude-plugins-official"],
   "_ignore": [],
   "frontend":  { "plugins": ["1","2","3"],  "mode": "exclusive", "onConflict": "team" },
   "marketing": { "plugins": ["1","4","5"],  "mode": "exclusive", "onConflict": "team" },
@@ -1191,7 +1222,7 @@ SessionStart 훅이 첫 줄에 상태를 띄운다(§9).
 | | `loadout:sync` | 팀 변경 받기 (skip-worktree가 pull을 막았을 때) |
 | | `loadout:status` | 이 워크트리가 뭘 켜고 있나 (출처별) |
 | | `loadout:doctor [--fix]` | 오타·유저 오염·저장소 local 오염·좀비 점검. `--fix`가 표류 수습 |
-| **임시 조정** | `loadout:attach <plugin@mp>` | **★ 개명**(←`add`). 이 워크트리에만 부착. `_loadout.extra`에 기록 |
+| **임시 조정** | `loadout:attach <plugin@mp>` | **★ 개명**(←`add`). 이 워크트리에만 부착. `_loadout.walk_in`에 기록 |
 | | `loadout:detach <plugin@mp>` | **★ 개명**(←`drop`). 부착 해제 |
 | | `loadout:save <새이름>` | 현재 상태를 새 프리셋으로 (출처 분해) |
 | **정의** | `loadout:list` | 프리셋 목록 |
@@ -1213,46 +1244,48 @@ preset    프리셋을 이 워크트리에 통째로 건다                     
 ### 7.1 `sync` — 유일한 정기 유지보수
 
 ```
-1. 지금 settings.json 에서 _loadout 읽기   ← 먼저! {preset, extra}
+1. 지금 settings.json 에서 _loadout 읽기   ← 먼저! {preset, walk_in}
 2. 비트 끄고 → git checkout → git merge main
-3. _loadout 정보로 재적용: 로드아웃 + extra
+3. _loadout 정보로 재적용: 프리셋(booked) + walk-in
 4. _loadout 다시 쓰기
 5. 비트 켜기
 ```
 
 2번에서 **로드아웃을 그냥 버리는 게 핵심**이다. 로드아웃은 `presets.json`에서 재생성되는 파생 데이터이므로 지킬 필요가 없다.
 
-### 7.2 `save` — 출처 4갈래 분해
+### 7.2 `save` — 출처 5갈래 분해
 
-실측 예시 (팀이 5번을 켜둔 상태, `_always`=2번, backend=3·6·7, extra=1번):
+**다섯 위상(§1.2.1)이 곧 분해의 다섯 갈래다.** 현재 켜진 것을 위상별로 갈라, `booked`+`walk-in`만 새 프리셋으로 저장한다(나머지는 이미 다른 데서 관리되므로 중복).
+
+실측 예시 (`team`=5번, `native`=8번, `resident`=2번, 프리셋 backend=3·6·7, `walk-in`=1번):
 
 ```
-현재 켜진 것 : 5, 3, 6, 7, 2, 1번
+현재 켜진 것 : 5, 8, 3, 6, 7, 2, 1번
 
-  팀이 켠 것      : 5번   ← git show HEAD:
-  _always         : 2번   ← presets.json
-  프리셋(backend) : 3,6,7 ← presets.json + _loadout.preset
-  extra           : 1번   ← _loadout.extra
-  출처 불명        : 없음
+  team     : 5번   ← git show HEAD:            (팀 것. 내 프리셋 아님)
+  native   : 8번   ← presets.json 의 _native   (어디든 켜짐. 중복)
+  resident : 2번   ← presets.json 의 _resident (워크트리마다 켜짐. 중복)
+  booked   : 3,6,7 ← presets.json + _loadout.preset
+  walk-in  : 1번   ← _loadout.walk_in
+  출처 불명 : 없음
 
-→ save 가 저장할 것: plugins = [3, 6, 7, 1]
-   팀의 5번 제외 ✔ (팀 것이지 내 로드아웃이 아님)
-   _always 2번 제외 ✔ (자동 포함되므로 중복)
+→ save 가 저장할 것: plugins = [3, 6, 7, 1]   (booked + walk-in 만)
+   team 5번 제외 ✔      native 8번 제외 ✔      resident 2번 제외 ✔
 ```
 
-**출처 불명**이 안전망이다. 사용자가 `add`를 안 쓰고 터미널에서 직접 켰거나 파일을 손으로 고쳤다면 여기 잡히며, 반드시 물어봐야 한다.
+**출처 불명**이 안전망이다. 사용자가 `attach`를 안 쓰고 터미널에서 직접 켰거나 파일을 손으로 고쳤다면 여기 잡히며, 반드시 물어봐야 한다.
 
-저장 후 `_loadout`을 `{preset: "backend-plus", extra: []}`로 갱신한다. `enabledPlugins`는 한 글자도 안 바뀌므로 **부작용이 없다.** 라벨만 바뀐다.
+저장 후 `_loadout`을 `{preset: "backend-plus", walk_in: []}`로 갱신한다. `enabledPlugins`는 한 글자도 안 바뀌므로 **부작용이 없다.** 라벨만 바뀐다.
 
-### 7.3 `extra`가 버려지는 시점
+### 7.3 `walk-in`이 버려지는 시점
 
-| 명령 | `extra` | 이유 |
+| 명령 | `walk-in` | 이유 |
 |---|---|---|
 | `sync` | **유지** | 팀 변경을 받는 것뿐 |
 | `preset <같은 프리셋>` | **버림 + 경고** | 프리셋을 명시적으로 다시 거는 행위 |
 | `preset <다른 프리셋>` | **버림** | 업무가 바뀜 |
 
-`--keep-extra`로 유지 가능.
+`--keep-walkins`로 유지 가능. (`native`·`resident`는 위상이 달라 프리셋 전환에 영향받지 않는다 — 그것이 `walk-in`과의 차이다.)
 
 ### 7.4 `install`이 돌아오고 `adopt`이 폐기된 이유 (2026-07-17 4차)
 
@@ -1288,7 +1321,7 @@ loadout:install https://github.com/foo/bar
   1. 인벤토리에 이미 있나?          → 있으면 설치 건너뜀 (재설치 안 함)
   2. 없으면 marketplace add <링크>  → install --scope user
   3. ★ 즉시 disable --scope user     (설치가 켜버렸으므로 — §3.13 ③)
-  4. 프로젝트 스코프에 바닐라 설치가 남긴 true 가 있으면 정리 → _loadout.extra 로 편입
+  4. 프로젝트 스코프에 바닐라 설치가 남긴 true 가 있으면 정리 → _loadout.walk_in 로 편입
   5. 이제 프리셋 후보다
 ```
 
@@ -1307,7 +1340,7 @@ loadout:install https://github.com/foo/bar
 | 표류한 플러그인 **발견** | **`doctor`.** 이미 "유저 스코프 오염"을 잡는다 — 이전 판 §7.4 스스로 *"좀비 ID는 `doctor`와 훅이 잡는다"*고 인정했다 |
 | 유저 스코프 **끄기** | **`install`.** 멱등하므로 이미 설치된 것엔 스코프 정리만 한다 |
 | 프리셋 **편입** | **`save`/`edit`.** 원래 그 둘의 일이다 |
-| `_ignore` 기록 | **`_always`가 흡수.** 결과가 같다(둘 다 "모든 워크트리에서 켜짐")는데, `_always`는 loadout이 관리하므로 `doctor`가 경고하지 않는다. `_ignore`는 관리 밖이라 매 진단에 다시 걸린다 — **관리 밖에 두는 것보다 관리 안에서 "항상 켬"이 언제나 낫다** |
+| `_ignore` 기록 | **`_resident`가 흡수.** 결과가 같다(둘 다 "모든 워크트리에서 켜짐")는데, `_resident`는 loadout이 관리하므로 `doctor`가 경고하지 않는다. `_ignore`는 관리 밖이라 매 진단에 다시 걸린다 — **관리 밖에 두는 것보다 관리 안에서 "항상 켬"이 언제나 낫다** |
 
 **일괄 처리는 `doctor --fix`가 한다.** 새 동사가 아니라 플래그이고, `doctor` 출력에서 바로 보이므로 발견 가능성이 오히려 낫다.
 
@@ -1387,7 +1420,7 @@ onConflict=team   → 건너뛰고 "7번은 팀이 막아서 제외" 보고
 | 플러그인 추가 | UI로 설치 → 훅이 감지 → `adopt` |
 | 마켓플레이스 추가 | 유저 스코프, 워크트리 무관. UI로 |
 | 플러그인/마켓플레이스 삭제 | 훅·`doctor`가 좀비 감지. 좀비는 그 워크트리에서 `preset` 재실행 시 **기준선 리셋으로 자동 소멸** |
-| 유저 레벨에 항상 켜고 싶은 것 | **유저 스코프로 켜지 말고** `presets.json`의 `_always`에. 불변식("유저는 항상 OFF")이 안 깨진다 |
+| 유저 레벨에 항상 켜고 싶은 것 | **유저 스코프로 켜지 말고** `presets.json`의 `_resident`에. 불변식("유저는 항상 OFF")이 안 깨진다 |
 | 로드아웃 추가/삭제/복사 | `new [--from=]`, `delete` |
 | 현재 워크트리에만 임시 추가 | `add` / `drop` |
 | 그 상태를 로드아웃으로 | `save` |
@@ -1403,7 +1436,7 @@ onConflict=team   → 건너뛰고 "7번은 팀이 막아서 제외" 보고
 ```
 ~/.claude/plugins/installed_plugins.json   → 실제 설치 목록
 ~/.claude/settings.json                    → 유저 스코프 enabledPlugins
-~/.claude/loadout/presets.json            → 정의 + _always + _ignore
+~/.claude/loadout/presets.json            → 정의 + _resident + _ignore
 <cwd>/.claude/settings.json                → 이 워크트리의 _loadout
 ```
 
@@ -1466,7 +1499,7 @@ $ claude plugin disable linktest@skills-dir --scope project
 수정 정의:  "팀이 enabledPlugins 에 켜둔 것 중, 프리셋에 없는 걸 끈다"
 ```
 
-끄는 대상 = `git show HEAD:` 에서 `true`인 것 − 로드아웃 − `_always`. **loadout은 유저 스코프에 있지 팀 파일에 없으므로 사정권 밖이다.** 예외 처리 없이 안전해진다.
+끄는 대상 = `git show HEAD:` 에서 `true`인 것 − 로드아웃 − `_resident`. **loadout은 유저 스코프에 있지 팀 파일에 없으므로 사정권 밖이다.** 예외 처리 없이 안전해진다.
 
 그리고 이 정의가 원래 더 정확하다. 역할이 갈린다: **`exclusive`는 팀이 켠 것을, `adopt`는 유저 스코프를 관리한다.**
 
@@ -1477,7 +1510,7 @@ SELF_NAME=$(jq -r .name "$CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json")
 # installed_plugins.json 에서 <SELF_NAME>@* 를 찾아 실제 ID 확정
 ```
 
-이름을 하드코딩하지 않고 자기 파일에서 읽으므로, 나중에 GitHub 마켓플레이스로 배포해 ID가 바뀌어도 자기를 찾는다. `_always`에 넣는 것으로는 부족하다 — 그건 사용자가 편집하다 지울 수 있는 **데이터**이고, 이건 코드에 박힌 **불변식**이어야 한다.
+이름을 하드코딩하지 않고 자기 파일에서 읽으므로, 나중에 GitHub 마켓플레이스로 배포해 ID가 바뀌어도 자기를 찾는다. `_resident`에 넣는 것으로는 부족하다 — 그건 사용자가 편집하다 지울 수 있는 **데이터**이고, 이건 코드에 박힌 **불변식**이어야 한다.
 
 **3층 — 사후 검증.** 파일 쓰기 직전에 `enabledPlugins[SELF_ID] is False`면 롤백 + 에러.
 
@@ -1501,25 +1534,32 @@ loadout이 "켜진 플러그인"이면서 "그걸 관리하는 도구"라, 엔�
 
 **넷 다 2층 방어의 자기-id(`${CLAUDE_PLUGIN_ROOT}`에서 런타임에 읽음)로 해결된다.** id가 개발판(`@skills-dir`)·배포판(`@terryhong97`)에서 다르므로 하드코딩 금지.
 
-### 10.2 다른 유저-스코프-켜짐 플러그인 — `_always` 편입 (2026-07-17 5차)
+### 10.2 다른 유저-스코프-켜짐 플러그인 — 세 갈래 (2026-07-17 5차)
 
-`loadout` 아닌 무언가가 유저 스코프에 켜져 있으면(대개 UI 바닐라 설치의 흔적 — §3.13) **규칙 A로 모든 워크트리에 새어 프리셋 격리를 깬다.**
+`loadout` 아닌 무언가가 유저 스코프에 켜져 있으면(대개 UI 바닐라 설치의 흔적 — §3.13) **규칙 A로 모든 워크트리에 새어 프리셋 격리를 깬다.** 단, **이게 무조건 이상은 아니다** — 사용자가 `native`(어디든 무조건, loadout처럼)로 **일부러** 그렇게 뒀을 수도 있다. 그래서 doctor는 **기록됐는지**로 판단한다: `_native` 목록에 있으면 정상, 없으면 표류다.
 
-**`doctor`가 잡고, `_always`로 편입한다.** 이것이 §7.4에서 `adopt`이 하던 일을 흡수한 그 경로다.
+**`doctor`가 잡고 세 갈래로 묻는다.** 이것이 §7.4에서 `adopt`이 하던 일을 흡수한 그 경로다.
 
 ```
 doctor
 → "유저 스코프에 관리되지 않는 플러그인 1개: superpowers.
-   모든 워크트리에 켜져서 프리셋 격리를 깹니다.
-   [1] _always 로 편입 (유저 스코프 끄고 loadout 이 관리 — 여전히 어디서나 켜짐)
-   [2] 그냥 둠 (매번 이 경고가 뜹니다)"
+   모든 워크트리에 켜져서 프리셋 격리를 깹니다. 어떻게 할까요?
+   [1] native 로 유지 (loadout처럼 진짜 어디서나. _native 에 기록해서 관리)
+   [2] resident 로 (내가 일하는 워크트리마다 켜되, 필요하면 뺄 수 있게)
+   [3] 그냥 끔 (booked/walk-in 으로만, 즉 프리셋으로만 관리)"
 ```
 
-**편입 = 유저 스코프 끄기 + `_always` 목록에 추가.** 결과는 같다(어디서나 켜짐). 다만 이제 loadout이 관리하므로 "없음 = 꺼짐" 불변식이 복구되고 doctor가 조용해진다.
+**핵심은 `native`와 "표류"가 같은 상태(유저 스코프 켜짐)라는 것이다** — 차이는 **`_native`에 기록됐는가** 하나다. 기록하면 doctor가 "일부러 그런 거구나" 하고 조용해지고, `status`가 당당히 `native`로 표시한다. 안 하면 매 진단에 표류로 재경고한다.
 
-**프리셋에 넣을 수 있나 — 그렇다.** 유저 스코프를 끄면 평범한 설치 플러그인이라 `_always`(어디서나)든 특정 프리셋(그 업무에만)이든 자유다.
+| 선택 | 유저 스코프 | 기록 | 결과 |
+|---|---|---|---|
+| **[1] native** | 켜둠 | `_native` 목록에 추가 | 어디든 즉시 켜짐. loadout이 자기한테 하는 그대로 |
+| **[2] resident** | **끔** | `_resident` 목록에 추가 | loadout이 워크트리마다 켬. 특정 워크트리에서 뺄 수 있음 |
+| **[3] 끔** | **끔** | 없음 | 평범한 설치 플러그인. 프리셋(booked)이나 walk-in 으로만 |
 
-**강제로 안 끄고 묻는 이유:** 사용자가 의도적으로 뒀을 수 있다. 말없이 끄면 사용자 선택을 침범한다. 그래서 doctor는 **경고 + 결과 설명 + 제안**만 하고, 거절하면 그대로 두되 `status`가 **"always-on (유저 스코프, 미관리)"로 표시**해 미스터리가 안 되게 한다. (`_ignore`를 부활시키지 않는 이유는 결정 5와 같다 — 관리 밖에 두는 것보다 관리 안에서 "항상 켬"이 낫다. 거절 시 재경고는 감수한다 — 그건 실제 이상 상태다.)
+**`native`와 `resident`의 차이가 여기서 드러난다**(§1.2.1): native는 마스터 스위치라 **갓 만든 워크트리·메인·비-git 폴더에도 즉시** 켜지고, resident는 loadout이 손댄 워크트리에만 켜진다. 진짜 인프라(보안 스캐너 등)는 native, "내 작업엔 늘"은 resident.
+
+**강제로 안 끄고 묻는 이유:** 사용자가 의도적으로 뒀을 수 있다. 말없이 끄면 사용자 선택을 침범한다. 그래서 doctor는 **경고 + 결과 설명 + 세 선택지**만 준다. 거절하면 그대로 두되 `status`가 **"native 후보 (유저 스코프, 미기록)"로 표시**해 미스터리가 안 되게 한다. (`_ignore`를 부활시키지 않는 이유는 결정 5와 같다 — 관리 밖에 두는 것보다 관리 안(`_native`/`_resident`)에서 "항상 켬"이 낫다.)
 
 ---
 
@@ -1549,8 +1589,8 @@ doctor
 2. **`project` 스코프를 쓴다.** `local`은 저장소 전역이라 쓸 수 없다.
 3. **커밋하지 않는다.** tracked면 `skip-worktree`, untracked면 `.git/info/exclude`.
 4. **팀 원본이 기준선이다.** 별도 상태 파일을 두지 않는다.
-5. **`_loadout` 메타데이터**를 `settings.json`에 둔다(Claude Code가 무시, CLI가 보존). **`_ignore`는 두지 않는다**(2026-07-17 4차) — `_always`와 결과가 같은데(둘 다 모든 워크트리에서 켜짐) `_always`는 loadout이 관리하므로 `doctor`가 경고하지 않는다. **관리 밖에 두는 것보다 관리 안에서 "항상 켬"이 낫다**(§7.4).
-6. **유저 스코프는 `loadout` 자신을 제외하고 항상 OFF.** loadout은 부트스트랩을 위해 유저 스코프 켜짐이어야 하는 유일한 예외다(§4.6.1 규칙 A — 실측). 다른 것을 항상 켜고 싶으면 `_always`로 — 유저 스코프 true 로 두면 격리가 깨진다(§10.2).
+5. **`_loadout` 메타데이터**를 `settings.json`에 둔다(Claude Code가 무시, CLI가 보존). **`_ignore`는 두지 않는다**(2026-07-17 4차) — `_resident`와 결과가 같은데(둘 다 모든 워크트리에서 켜짐) `_resident`는 loadout이 관리하므로 `doctor`가 경고하지 않는다. **관리 밖에 두는 것보다 관리 안에서 "항상 켬"이 낫다**(§7.4).
+6. **유저 스코프는 `loadout` 자신을 제외하고 항상 OFF.** loadout은 부트스트랩을 위해 유저 스코프 켜짐이어야 하는 유일한 예외다(§4.6.1 규칙 A — 실측). 다른 것을 항상 켜고 싶으면 `_resident`로 — 유저 스코프 true 로 두면 격리가 깨진다(§10.2).
 7. **메인 워크트리에는 프리셋을 걸지 않는다.** 메인은 팀 동기화 창구다.
 8. 기본 모드 `exclusive`, 기본 충돌 정책 `team`.
 9. **저장소는 하나.** clone을 늘리지 않는다.
@@ -1577,7 +1617,8 @@ doctor
 31. **`install`/`uninstall`을 둔다. `adopt`을 폐기한다**(2026-07-17, 4차). 결정 13의 반전 — 근거는 §7.4. `install`은 **GitHub 링크를 기본 인자로** 받고(사용자: "99%는 깃헙 링크가 온다"), **멱등하며**(중복 설치 무해 — §3.13 실측), 반드시 **설치 직후 `disable --scope user`**를 한다. 이게 바닐라와 갈리는 유일하고 결정적인 지점이다.
 32. **`add`/`drop`을 `attach`/`detach`로 개명한다**(2026-07-17, 4차). `add`가 `install`과 헷갈렸다(사용자 지적). 셋은 층이 다르다 — `install`(이 컴퓨터로 가져옴) / `attach`(이 워크트리에만 임시로) / `preset`(프리셋 통째로). `attach`는 loadout 은유(총기 부착물)에 맞고 `install`과 층이 다름이 어휘로 드러난다.
 33. **`doctor`에 `--fix`를 둔다**(2026-07-17, 4차). `adopt`의 일괄 수습 역할을 흡수한다. 새 동사가 아니라 플래그라 `doctor` 출력에서 바로 보인다 — 발견 가능성이 오히려 낫다.
-35. **유저 스코프에 켜지는 것은 `loadout` 자신뿐이다. 다른 유저-스코프-켜짐은 `_always`로 편입한다**(2026-07-17, 5차). 실측(§4.6.1)으로 스코프 병합이 확정됐다 — 유저 true 는 모든 워크트리에 새고(규칙 A), 프로젝트 false 가 유저 true 를 이긴다(규칙 B). loadout은 규칙 A로 부트스트랩되는 유일한 예외이고, 다른 유저-스코프-켜짐 플러그인은 격리를 깨므로 doctor가 잡아 `_always`로 옮긴다(§10.2). loadout 자신은 엔진의 **자기참조점 넷**(preset·save·doctor·status)에서 `${CLAUDE_PLUGIN_ROOT}` id로 예외 처리된다(§10.1).
+35. **플러그인이 켜지는 이유는 정확히 다섯 위상이다 — team · native · resident · booked · walk-in**(2026-07-17, 5차). 실측(§4.6.1)으로 스코프 병합이 확정됐다 — 유저 true 는 모든 워크트리에 새고(규칙 A), 프로젝트 false 가 유저 true 를 이긴다(규칙 B). `native`(유저 스코프, 어디든)와 `resident`(loadout이 워크트리마다 씀)는 다른 위상이다 — native는 갓 만든 워크트리·메인·비-git 폴더에도 즉시 켜지고 resident는 아니다. loadout은 규칙 A로 부트스트랩되는 **첫 `native`**이고, 다른 유저-스코프-켜짐 플러그인은 doctor가 **세 갈래**(native 유지 / resident 편입 / 끔 — §10.2)로 처리한다. **핵심은 native와 "표류"가 같은 상태이고 `_native` 기록 여부만 다르다는 것.**
+36. **위상 이름은 거처(residency) 계열, 그릇 이름은 `preset`**(2026-07-17, 5차). `native`/`resident`/`guest`(booked·walk-in)가 "왜 켜졌나"(플러그인 상태)를 named하고, `preset`은 "묶음"(그릇)을 named한다 — 두 층위다(§1.2.1, §17.5). 데이터 키: `_native`·`_resident` 리스트, `_loadout.{preset, walk_in}`. `loadout` 자신은 엔진의 **자기참조점 넷**(preset·save·doctor·status)에서 `${CLAUDE_PLUGIN_ROOT}` id로 예외 처리된다(§10.1).
 
 34. **13개 액션 전부 `commands/` 항목을 갖는다 — 자동완성에 예외를 두지 않는다**(2026-07-17, 4차, 사용자 결정). command도 자동완성됨이 확인됐다(§14.1). "자동완성에 뜨는가"(항목 존재)와 "`!`로 즉시 실행하는가"(가역성)는 별개 축이라, `new`·`edit`·`delete`·`uninstall`도 항목은 두되 본문에서 확인/입력을 거친다. 하위 스킬은 없다.
 
@@ -1715,8 +1756,8 @@ new edit delete uninstall
 | **A안 (로드아웃 매니저: 별도 패키지·매니페스트·상태 파일·버전 폴백)** | 과함. 버전 고정+폴백, 플러그인으로 못 싸는 파일 배포, 여러 소스 합성이 실제로 걸릴 때만 정당화됨 |
 | **자동 감지 훅 (`UserPromptSubmit`으로 첫 프롬프트에서 로드아웃 추론)** | 매 메시지 실행, 오탐, 숨은 자동화, 추적 곤란. 데스크톱은 워크트리 이름을 무작위로 지어 이름 추론도 불가 |
 | ~~**`/loadout install`, `market add/remove`, `uninstall`**~~ | **★ 폐기 취소(2026-07-17, 4차) — `install`/`uninstall`을 되살린다.** 폐기 근거는 "UI가 압도적으로 편해서 아무도 안 씀"이었는데, **UI는 이 설계가 요구하는 상태(설치 + 유저 스코프 OFF)를 만들 수 없다**(§3.13 실측: 설치가 곧 활성화). **옳은 일을 못 하는 길은 편한 게 아니라 틀린 것이다.** 그리고 "UI를 못 이긴다"에서 "`install`이 쓸모없다"로 간 것이 비약이었다 — 둘은 배타적이지 않다(§7.4). `market add/remove`는 여전히 폐기 — `install`이 GitHub 링크를 받아 내부에서 처리한다 |
-| **`adopt`** | **2026-07-17 4차 폐기.** `install`의 **대체품으로 태어났으므로**(이전 판 §7.4 제목: "왜 `install`/`market`을 대체하나") 원본이 돌아오면 자리가 없다. 하던 일이 전부 주인이 있다 — 발견은 `doctor`, 스코프 정리는 멱등한 `install`, 편입은 `save`/`edit`, `_ignore`는 `_always`가 흡수, 일괄 수습은 `doctor --fix`. **저작자가 두 번 설명해도 사용자가 두 번 다 용도를 이해하지 못한 것이 신호였다 — 이름이 계속 설명되지 않으면 그 개념을 의심하라** |
-| **`_ignore`** (adopt이 "안 넣음"을 기억하던 것) | `_always`와 **결과가 같다**(둘 다 모든 워크트리에서 켜짐). 그런데 `_always`는 loadout이 관리하므로 `doctor`가 경고하지 않고, `_ignore`는 관리 밖이라 매 진단에 다시 걸린다. **관리 밖에 두는 것보다 관리 안에서 "항상 켬"이 언제나 낫다** |
+| **`adopt`** | **2026-07-17 4차 폐기.** `install`의 **대체품으로 태어났으므로**(이전 판 §7.4 제목: "왜 `install`/`market`을 대체하나") 원본이 돌아오면 자리가 없다. 하던 일이 전부 주인이 있다 — 발견은 `doctor`, 스코프 정리는 멱등한 `install`, 편입은 `save`/`edit`, `_ignore`는 `_resident`가 흡수, 일괄 수습은 `doctor --fix`. **저작자가 두 번 설명해도 사용자가 두 번 다 용도를 이해하지 못한 것이 신호였다 — 이름이 계속 설명되지 않으면 그 개념을 의심하라** |
+| **`_ignore`** (adopt이 "안 넣음"을 기억하던 것) | `_resident`와 **결과가 같다**(둘 다 모든 워크트리에서 켜짐). 그런데 `_resident`는 loadout이 관리하므로 `doctor`가 경고하지 않고, `_ignore`는 관리 밖이라 매 진단에 다시 걸린다. **관리 밖에 두는 것보다 관리 안에서 "항상 켬"이 언제나 낫다** |
 | **`add` / `drop` 이라는 이름** | `add`가 `install`과 헷갈린다(사용자 지적). 실제 의미는 "이미 설치된 것을 이 워크트리에만 임시로 켜기"라 설치와 층이 다른데 이름이 그걸 안 드러냈다. → **`attach`/`detach`**. `on`/`off`도 검토했으나 임시성이 안 드러나고, `borrow`/`return`은 임시성은 강하나 loadout 은유 밖이다 |
 | **`/loadout remove`** | 워크트리를 지우면 로드아웃도 사라짐. 치울 상태가 없다 |
 | **개정판 §9의 "합집합 계산해서 false로 쓰기"** | 유저 스코프가 전부 OFF라 `true`만 적으면 나머지는 자동으로 꺼짐. 기준선 리셋이 전환도 처리 |
@@ -1776,8 +1817,9 @@ GitHub 저장소  TerryHong97/claude-plugins             ~/projects/claude-plugi
                loadout:save,
                loadout:list, loadout:new, loadout:edit, loadout:delete
                ~~loadout:adopt~~                                       ← ★ 4차 폐기 (§7.4)
-항목           "backend 프리셋"
-메타데이터     _loadout                   (워크트리 settings.json 안. _ignore 는 두지 않음)
+그릇(명사)     preset                     "backend 프리셋" = 예약 시트(묶음)
+위상(상태)     team · native · resident · booked · walk-in            ← 플러그인이 왜 켜졌나 (§1.2.1, §17.5)
+메타데이터     _loadout {preset, walk_in} · _resident · _native       (_ignore 는 두지 않음)
 ```
 
 **마켓플레이스 이름이 `terryhong97`(제품명이 아니라 사람)인 이유:** 다른 도구를 같은 마켓플레이스에 얹는다(`something@terryhong97`). `openai-codex`는 코덱스 전용이라 제품명을 넣었지만, 개인 도구 모음은 사람 이름이 확장성이 좋다. GitHub 저장소 이름과 무관하므로(§5.2), 저장소를 나중에 옮기거나 이름을 바꿔도 마켓플레이스 이름은 유지된다.
@@ -1800,7 +1842,7 @@ GitHub 저장소  TerryHong97/claude-plugins             ~/projects/claude-plugi
 
 - **의미가 정확하다.** "임무에 맞춰 고른 장비 세트" — 실제 동작과 일치한다. `preset`("미리 맞춰둔 설정값")은 카메라 프리셋을 연상시켜 실제보다 축소해 말하고, `profile`은 '사용자 프로필'과 겹친다. `mode`는 도구/설치 측면을 못 담고, `env`는 환경변수·conda와, `workspace`는 Claude Code가 이미 느슨히 쓰는 말과 겹친다.
 - **충돌이 없다.** Claude Code·git·npm 어디에도 이 개념이 없다.
-- **주변 어휘와 은유가 맞는다.** `_always`(기본 장비) / `attach`·`detach`(부착물 장착·해제) / `extra`(부착된 것). ~~`adopt`(노획물 편입)~~은 폐기됐다(§7.4).
+- **주변 어휘와 은유가 맞는다.** `attach`·`detach`(부착물 장착·해제) / `walk-in`(부착된 것) / 위상은 거처 계열(native·resident·guest) — §17.5. ~~`adopt`(노획물 편입)~~은 폐기됐다(§7.4).
 
 ### 17.4 세 층을 어휘로 가른다 (2026-07-17, 4차)
 
@@ -1808,7 +1850,7 @@ GitHub 저장소  TerryHong97/claude-plugins             ~/projects/claude-plugi
 
 ```
 install   플러그인을 이 컴퓨터로 가져온다 (+ 유저 스코프 OFF)    1회. 프리셋 '후보'가 됨
-attach    이미 설치된 것을 이 워크트리에만 임시로 켠다           워크트리별. 프리셋 '밖'(extra)
+attach    이미 설치된 것을 이 워크트리에만 임시로 켠다           워크트리별. 프리셋 '밖'(walk-in)
 apply     프리셋을 이 워크트리에 통째로 건다                      워크트리별. 프리셋 '안'
 ```
 
@@ -1823,27 +1865,27 @@ apply     프리셋을 이 워크트리에 통째로 건다                     
 
 ```
 preset    저장된 이름 붙은 정의            "backend 프리셋"       ← presets.json 안의 항목
-extra     프리셋 밖에서 attach 한 낱개      "vercel 을 붙여뒀다"
-loadout   이 워크트리에 실제로 걸린 구성    = preset + extra      ← 도구 이름이기도 하다
+walk-in   프리셋 밖에서 attach 한 낱개      "vercel 을 붙여뒀다"
+loadout   이 워크트리에 실제로 걸린 구성    = preset + walk-in    ← 도구 이름이기도 하다
 ```
 
 **설계 자신의 자료구조가 증거다.**
 
 ```json
-"_loadout": { "preset": "backend", "extra": ["vercel@claude-plugins-official"] }
+"_loadout": { "preset": "backend", "walk_in": ["vercel@claude-plugins-official"] }
 ```
 
-**로드아웃이 프리셋을 담고 있다.** 같은 것일 수 없다. `save`의 출처 4갈래 분해(팀/`_always`/**프리셋**/extra)도 넷을 나란히 놓고, §7.3은 "`extra`가 버려지는 시점"을 프리셋과 따로 다룬다.
+**로드아웃이 프리셋을 담고 있다.** 같은 것일 수 없다. `save`의 출처 5갈래 분해(team/native/resident/**booked**/walk-in — §7.2)도 다섯을 나란히 놓고, §7.3은 "`walk-in`이 버려지는 시점"을 프리셋과 따로 다룬다.
 
 > **정정 기록(2026-07-17, 4차) — 없는 개념을 아꼈다:** 이 절의 이전 판은 항목을 `kit`/`set`/`rig`로 분리하는 안을 검토하고 폐기하며 이렇게 적었다 — **"단어 하나를 아끼는 것보다 개념 하나를 아끼는 게 낫다."** 원칙은 옳지만 **개념이 애초에 하나가 아니었다.** 아낄 것이 없었다. 합친 결과는 절약이 아니라 **`_loadout.preset`이라는, 자기 안에 자기가 아닌 것을 담은 필드**였다.
 >
 > **셋이 신호였고 셋 다 놓쳤다.**
 >
-> **① 개명이 끝까지 못 갔다.** `presets.json` → `presets.json`은 바꿨는데 **`_loadout.preset` 필드와 `onConflict=preset`은 그대로 뒀다.** 그 자리에서는 `preset`이 아니면 말이 안 되기 때문이다. **개명이 저항하는 자리가 개념의 경계였다.**
+> **① 개명이 끝까지 못 갔다.** `loadouts.json` → `presets.json`은 바꿨는데 **`_loadout.preset` 필드와 `onConflict=preset`은 그대로 뒀다.** 그 자리에서는 `preset`이 아니면 말이 안 되기 때문이다. **개명이 저항하는 자리가 개념의 경계였다.**
 >
 > **② 예측을 했고 정확히 반대로 나왔다.** 이전 판은 *"어색함은 파일 경로 한 곳에서만 나타나고 **사용자는 그걸 거의 안 본다**(보는 것은 `/loadout backend`)"*라고 적었다. 4차 대화에서 **사용자는 항목을 "프리셋"이라 열 번 넘게 불렀고, "로드아웃"이라 부른 적이 한 번도 없다.** 저장된 정의를 가리킬 일이 드물다는 예측이 틀렸다 — 그것이야말로 사용자가 하루 종일 말하는 대상이었다.
 >
-> **③ 어색함을 스스로 지적하고 넘겼다.** 이전 판이 첫 문장에 `~/.claude/loadout/presets.json`("loadout의 loadouts")이 어색하다고 적어놓고 "사용자는 안 보니까 괜찮다"고 해명했다. **§8.8이 기록한 그 패턴이다 — 이름이 어색하면 취향이 아니라 구조 오류의 증상.** `~/projects/plugins/loadout`(반증 8)에 이어 **같은 교훈이 세 번째로 걸렸다.**
+> **③ 어색함을 스스로 지적하고 넘겼다.** 이전 판이 첫 문장에 `~/.claude/loadout/loadouts.json`("loadout의 loadouts")이 어색하다고 적어놓고 "사용자는 안 보니까 괜찮다"고 해명했다. **§8.8이 기록한 그 패턴이다 — 이름이 어색하면 취향이 아니라 구조 오류의 증상.** `~/projects/plugins/loadout`(반증 8)에 이어 **같은 교훈이 세 번째로 걸렸다.**
 >
 > **가른 결과 그 어색함이 사라진다:** `~/.claude/loadout/presets.json` — loadout이라는 도구가 preset들을 갖는다. 자연스럽다.
 
@@ -1851,12 +1893,13 @@ loadout   이 워크트리에 실제로 걸린 구성    = preset + extra      �
 
 | 만지는 것 | 액션 |
 |---|---|
-| **preset** (저장된 정의) | `preset <이름>` · `list` · `new` · `edit` · `delete` |
-| **extra** | `attach` · `detach` |
+| **preset** (저장된 정의·묶음) | `preset <이름>` · `list` · `new` · `edit` · `delete` |
+| **walk-in** | `attach` · `detach` |
+| **native / resident** (위상) | `doctor` 의 세 갈래 (§10.2) |
 | 현재 **loadout** → 새 **preset** | `save <이름>` |
-| 현재 **loadout** (preset + extra) | `status` |
+| 현재 **loadout** (booked + walk-in) | `status` |
 
-### 17.2.1 왜 `preset`가 아니라 `preset`인가
+### 17.2.1 왜 `apply`가 아니라 `preset`인가
 
 `/loadout:preset backend`는 **`_loadout.preset` 필드를 `backend`로 세팅하는 것**이고, 이름이 그걸 그대로 말한다. 사용자가 이 이름을 제안하며 읽은 방식이 정확히 그것이다 — *"백엔드 프리셋으로 해줘"*.
 
@@ -1886,8 +1929,37 @@ loadout   이 워크트리에 실제로 걸린 구성    = preset + extra      �
 
 **즉 예고된 조건문이 절반만 맞았다.** "description으로 옮긴다"는 옳았고 "그러면 이름도 재검토"는 틀렸다 — **두 가지가 연동된다고 본 것이 오해였고, 실은 독립이었다.**
 
+### 17.5 위상 이름 — 거처 계열 (2026-07-17, 5차 확정)
+
+**플러그인이 "왜 켜졌나"의 다섯 위상(§1.2.1)에 거처(residency) 은유를 쓴다.** 하나의 그림이 다섯을 관통한다 — 얼마나 그곳에 속하나.
+
+```
+native    (was pinned)   원주민   태생부터 어디든        ← loadout 이 첫 native
+resident  (was _always)  거주자   워크트리마다 산다
+guest                    손님     이 워크트리에 왔다 (부모 tier)
+├ booked   (was preset 출처)  단골   예약하고 온다 = 저장·반복
+└ walk-in  (was extra)        뜨내기  예약 없이 그때만 = 임시
+team                     외부     내가 정하는 게 아님
+```
+
+**왜 이 계열인가:**
+
+- **넓이가 이름 순서에 담긴다.** native > resident > guest 로 "속함"이 줄어든다. 그리고 이 순서가 **단단함**과도 일치한다 — native(마스터 스위치, 못 뗌·§4.6.1) → resident(관리되며 뺄 수 있음) → guest(임시). 넓이와 강도가 한 축에서 같이 움직인다.
+- **`booked`/`walk-in`이 저장 여부를 정확히 집는다.** 호텔·식당의 표준 대비다 — 예약하고 온 손님(booked=프리셋에 등록=재사용) vs 예약 없이 온 손님(walk-in=일회). "다시 오느냐"가 곧 "저장했느냐"다.
+- **`native`가 loadout 자신을 설명한다.** loadout은 모든 워크트리에 태생부터 있는 첫 native다(§10). "왜 loadout만 유저 스코프 예외인가"가 이름 하나로 풀린다.
+- **`preset`(그릇)과 층위가 갈린다.** 예약 시트가 `preset`이고 거기 오른 플러그인이 `booked`다. 명사(그릇) vs 상태(멤버)라 문법도 다르다 — 겹치지 않는다(§1.2.1).
+
+**두 층위 표기 규칙 — 이걸 지켜야 문서가 안 흔들린다:**
+
+```
+preset      항상 "그릇"을 뜻한다 — 묶음·명령·파일·_loadout.preset 필드
+booked      항상 "상태"를 뜻한다 — 이 플러그인이 프리셋 멤버라서 켜졌다
+```
+
+**폐기한 대안:** `pinned`(넓이는 담으나 저장 축과 안 엮임), `global`(클로드코드 스코프의 "everywhere"와 헷갈림), `always`/`extra`(성질은 맞으나 계열 통일감 없음 — 서로 다른 은유). `guest` 부모 아래 `regular`/`booked` 후보 중 `booked`를 택한 이유는 "예약(프리셋 등록)"을 직접 말해서다. 최상위 `mine`은 클로드코드 user 스코프와 충돌해 피했다.
+
 ---
 
 ## 18. 한 문장 요약
 
-데스크톱의 자동 Git 워크트리와 Claude Code의 **`project` 스코프 `enabledPlugins`**를 결합하고, **커밋하지 않은 채 git에서 숨기면**(tracked면 `skip-worktree`, untracked면 `exclude`), 저장소 하나를 유지하면서 워크트리마다 다른 플러그인 조합을 켤 수 있다. **팀이 커밋한 원본이 기준선** 역할을 하여 전환·충돌·저장을 모두 해결하고, **유저 스코프는 항상 OFF**로 두어 워크트리에서만 켠다.
+데스크톱의 자동 Git 워크트리와 Claude Code의 **`project` 스코프 `enabledPlugins`**를 결합하고, **커밋하지 않은 채 git에서 숨기면**(tracked면 `skip-worktree`, untracked면 `exclude`), 저장소 하나를 유지하면서 워크트리마다 다른 플러그인 조합을 켤 수 있다. **팀이 커밋한 원본이 기준선** 역할을 하여 전환·충돌·저장을 모두 해결하고, **유저 스코프는 `loadout`(첫 `native`)을 제외하고 OFF**로 두어 워크트리에서만 켠다. 플러그인이 켜지는 이유는 정확히 다섯 위상이다 — **team · native · resident · booked · walk-in**(§1.2.1).
