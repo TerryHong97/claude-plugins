@@ -140,7 +140,6 @@ you on startup.
   forty-odd measured behaviours of Claude Code and git, every edge case, and the alternatives
   that were tried and dropped, with the reason why.
 - [`docs/loadout/ENGINE.md`](../../docs/loadout/ENGINE.md) — the engine's interface contract.
-- [`docs/loadout/BUILD.md`](../../docs/loadout/BUILD.md) — the build plan.
 
 The design is written to be falsified: eight of its assumptions have already been overturned
 by measurement — one of them load-bearing — and each is kept on the record rather than

@@ -5,7 +5,7 @@ Single file, stdlib only (target python 3.9+). The only thing that touches plugi
 state, git index bits, or preset files. Deterministic and idempotent.
 
 Contract: docs/loadout/ENGINE.md is the source of truth. If this disagrees with it,
-this is wrong. Sections below map to BUILD.md §2 (S1..S9).
+this is wrong. The engine is organized into nine sections:
 
   S1 env / constants / self-id     S6 output layer
   S2 fs / json                     S7 write pipeline (ENGINE §0.5)
