@@ -1,5 +1,7 @@
 # loadout
 
+[![English](https://img.shields.io/badge/English-2ea44f?style=flat-square)](README.md) [![한국어](https://img.shields.io/badge/한국어-8b949e?style=flat-square)](README.ko.md)
+
 **Enable a different set of Claude Code plugins in each git worktree. One repository, many loadouts.**
 
 > *Loadout* is borrowed from games: the kit you pick for the mission you're on.

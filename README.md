@@ -1,5 +1,7 @@
 # terryhong97's Claude Code plugins
 
+[![English](https://img.shields.io/badge/English-2ea44f?style=flat-square)](README.md) [![한국어](https://img.shields.io/badge/한국어-8b949e?style=flat-square)](README.ko.md)
+
 A small marketplace of [Claude Code](https://claude.com/claude-code) plugins.
 
 ```bash
