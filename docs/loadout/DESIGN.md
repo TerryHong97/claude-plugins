@@ -1309,7 +1309,7 @@ loadout:install https://github.com/foo/bar
 |---|---|---|---|
 | **A1** | 팀이 `.claude/settings.json`을 **처음 도입**하는 순간 | ignored 파일은 git 눈에 "없는 것"이라 **경고 없이 덮임** → 로드아웃 증발 | **SessionStart 훅**이 다음 세션에 `_loadout` 부재로 감지. 일생에 한 번뿐이고, 이후 tracked라 skip 모드로 넘어가 git이 지켜준다 |
 | **A2** | `presets.json`에 오타 | CLI가 **검증을 안 함** — 없는 플러그인도 `true`로 씀 → 조용히 안 켜짐 | **훅 + `doctor`**가 `installed_plugins.json`과 대조 |
-| **A3** | UI로 플러그인 설치 | 유저 스코프에 켜짐 → 워크트리 14개 전부에 나타남 | **훅 + `adopt`** |
+| **A3** | UI로 플러그인 설치 | 유저 스코프에 켜짐 → 워크트리 14개 전부에 나타남 | **훅 + `doctor --fix`** (`adopt`은 폐기 — §7.4). `loadout:install`을 쓰면 애초에 안 생긴다 |
 | **A4** | UI로 플러그인 삭제 | `presets.json`에 좀비 ID → A2와 동일 | **훅 + `doctor`** |
 
 ### 8.2 시끄러운 실패 — git이 막아줌. 복구 절차만 필요
@@ -1526,6 +1526,7 @@ claude plugin enable loadout@skills-dir --scope project
 31. **`install`/`uninstall`을 둔다. `adopt`을 폐기한다**(2026-07-17, 4차). 결정 13의 반전 — 근거는 §7.4. `install`은 **GitHub 링크를 기본 인자로** 받고(사용자: "99%는 깃헙 링크가 온다"), **멱등하며**(중복 설치 무해 — §3.13 실측), 반드시 **설치 직후 `disable --scope user`**를 한다. 이게 바닐라와 갈리는 유일하고 결정적인 지점이다.
 32. **`add`/`drop`을 `attach`/`detach`로 개명한다**(2026-07-17, 4차). `add`가 `install`과 헷갈렸다(사용자 지적). 셋은 층이 다르다 — `install`(이 컴퓨터로 가져옴) / `attach`(이 워크트리에만 임시로) / `preset`(프리셋 통째로). `attach`는 loadout 은유(총기 부착물)에 맞고 `install`과 층이 다름이 어휘로 드러난다.
 33. **`doctor`에 `--fix`를 둔다**(2026-07-17, 4차). `adopt`의 일괄 수습 역할을 흡수한다. 새 동사가 아니라 플래그라 `doctor` 출력에서 바로 보인다 — 발견 가능성이 오히려 낫다.
+34. **13개 액션 전부 `commands/` 항목을 갖는다 — 자동완성에 예외를 두지 않는다**(2026-07-17, 4차, 사용자 결정). command도 자동완성됨이 확인됐다(§14.1). "자동완성에 뜨는가"(항목 존재)와 "`!`로 즉시 실행하는가"(가역성)는 별개 축이라, `new`·`edit`·`delete`·`uninstall`도 항목은 두되 본문에서 확인/입력을 거친다. 하위 스킬은 없다.
 
 30. **오탐 방어는 description의 TRIGGER/SKIP이 전담한다**(2026-07-17, 3차). frontmatter 차단(`disable-model-invocation`)은 슬래시를 죽이므로 못 쓰고(§3.10), 설정 차단(`skillOverrides`)은 **플러그인 스킬에 아예 적용되지 않는다**(§3.12 — 코드가 `source==="plugin"`을 하드 배제. 마켓플레이스 설치본으로 실측). **남는 수단이 description 하나뿐이며, 이건 선택이 아니라 유일한 선택지다.** 따라서 **`claude plugin eval`이 필수**가 된다 — 이 방어를 검증할 유일한 도구다(§5.4.2).
 
@@ -1555,10 +1556,10 @@ claude plugin enable loadout@skills-dir --scope project
 **`/name`은 살아있지 않다.** 사용자가 편집기에서 확인했다.
 
 ```
-/loadout:preset  →  Unknown command: /loadout:preset
+/loadout:apply  →  Unknown command: /loadout:apply
 ```
 
-자동완성에도 뜨지 않았다. `/load`만 쳐도 `reload-skills`가 뜨는 것으로 보아 자동완성은 부분 문자열 매칭인데, `loadout:preset`는 `load`를 포함하고도 안 떴다 — **목록에 아예 없다는 뜻이다.**
+자동완성에도 뜨지 않았다. `/load`만 쳐도 `reload-skills`가 뜨는 것으로 보아 자동완성은 부분 문자열 매칭인데, `loadout:apply`는 `load`를 포함하고도 안 떴다 — **목록에 아예 없다는 뜻이다.**
 
 **이것이 §5.6·§5.7·§17.3·결정 16을 한꺼번에 뒤집었다.** `disable-model-invocation`을 걸면 하위 스킬은 모델도 못 부르고 사용자도 못 부른다. 상세한 메커니즘과 후속 실측(command 컴포넌트 포함)은 **§3.10**에 있다.
 
@@ -1566,10 +1567,32 @@ claude plugin enable loadout@skills-dir --scope project
 
 ```
 /loadout  →  자동완성에 둘 다 뜸:   loadout
-                                     apply  (loadout:preset)   ← description 툴팁까지 표시됨
+                                     apply  (loadout:apply)   ← description 툴팁까지 표시됨
 ```
 
 **즉 현재 구조가 의도대로 작동한다.** `disable-model-invocation` 없이 하위 스킬을 두면 `/loadout:` 자동완성이 나오고, 그 대가로 오탐 표면과 토큰을 낸다(§5.6). **§14.1의 양쪽 절반이 모두 답해졌고, 결론은 처음 판과 정반대다.**
+
+#### command도 자동완성된다 — 그리고 자동완성 목록은 세션 시작 때 굳는다 (2026-07-17 4차 확인)
+
+이후 구조가 하위 스킬을 버리고 `commands/`로 갔으므로(§5.6·§14.3), **command가 자동완성되는지를 따로 확인해야 했다.** `commands/preset.md`·`commands/status.md`(둘 다 `disable-model-invocation` 없음)를 심고 사용자가 확인했다.
+
+```
+/loadout  →  자동완성:  loadout           ← 루트 스킬
+                        loadout:preset    ← command. description 툴팁까지
+                        loadout:status    ← command
+```
+
+**command도 스킬과 똑같이 자동완성된다.** §3.10의 법칙(자동완성 ⟺ 리스팅)이 command에도 성립한다 — 컴포넌트 종류와 무관하게 "리스팅에 실리는가" 하나가 자동완성을 정한다.
+
+**부수 발견 — 자동완성 UI는 세션 시작 때 목록을 만든다.** 같은 command를 **세션 중간에** 심었을 때는 자동완성에 **안 떴고**, 재시작하니 떴다. 이는 **모델 리스팅(§3.9 — 즉시 반영)과 갈린다.** 컴포넌트가 세 층위에서 다르게 반영된다:
+
+```
+모델 리스팅        스킬·command 추가 → 즉시 (§3.9)
+자동완성 UI        스킬·command 추가 → 세션 재시작 필요 (★ 여기)
+MCP               → 세션 재시작 필요 (§2.3)
+```
+
+**개발 루프 함의:** `commands/`를 새로 만들거나 이름을 바꾸는 동안에는 **자동완성을 확인하려면 재시작해야 한다.** 본문만 고치는 것은 상관없다(리스팅 이름이 안 바뀌므로).
 
 **이 절의 위쪽 절반(리스팅에서 빠진다)은 여전히 옳다.** 틀린 것은 "그러므로 슬래시는 남는다"는 **추론**이었다. 실측 절반 + 문서 표현 절반으로 결론을 만들었고, 실측한 절반이 옳았던 것이 나머지 절반의 신뢰도를 올려줬다(§5.6 정정 기록).
 
@@ -1584,23 +1607,49 @@ claude plugin enable loadout@skills-dir --scope project
 3. ~~`skillOverrides`의 키 형식~~ — **★ 2026-07-17 3차 후속에 닫혔다. 질문 자체가 무의미했다.** 코드가 `e.name`과 `e.unqualifiedName`을 **둘 다** 조회하므로 키 형식은 애초에 문제가 아니었고, 그보다 앞서 **`e.source==="plugin"`이면 조회에 도달하지도 않는다**(§3.12). **플러그인 스킬에는 어떤 키로도 안 먹는다** — 마켓플레이스 설치본으로 실측 확인. 이 대안은 폐기다(§15).
 4. **훅과 MCP도 세션 재시작 없이 반영되는가.** 스킬은 즉시 반영됨이 확인됐다(§3.9). **command도 즉시 반영됐다**(§3.10 — 심고 지우는 것이 같은 세션에 반영). 그러나 §2.3에서 MCP는 "반영 안 됨"으로 실측됐으므로 **컴포넌트마다 다르다.** `hooks/`를 만들 때 저절로 드러난다 — 그때 §5.3.2를 확정한다.
 
-### 14.3 하위 12개를 스킬로 둘 것인가 command로 둘 것인가 (★ 미결 — 사용자 결정 대기)
+### 14.3 스킬 vs command — ★ 2026-07-17 4차에 닫힘. 전부 command다
 
-§3.10에서 `commands/*.md`가 드러났다. **둘 다 슬래시를 주고 둘 다 오탐 표면을 만든다**(같은 법칙). 차이는 **호출 경로**다.
+**결론: 루트 스킬 하나(자연어 라우팅) + 13개 액션 전부 `commands/`. 하위 스킬은 없다.**
+
+§3.10에서 `commands/*.md`가 드러났고, 둘 다 슬래시를 주고 둘 다 오탐 표면을 만든다(같은 법칙). 차이는 **호출 경로**다.
 
 | | 하위 스킬 | command |
 |---|---|---|
 | `/loadout:preset backend` | Skill 도구 호출 → SKILL.md 로드 → 모델이 읽고 행동 | **본문이 인라인 확장** → 모델이 그대로 실행 |
 | on-invoke | ~350 | ~60 |
-| 인자 | 모델이 자연어에서 파싱 | **`$1`·`$ARGUMENTS` 네이티브** |
-| 인라인 셸 | — | **`!` 지원** (바이너리 문자열 확인) |
-| always-on | description 길이에 비례 (양쪽 동일) | 동일 |
+| 인자 | 모델이 자연어에서 파싱 | **`$1`·`$ARGUMENTS` 네이티브** (실측 §3.10) |
+| 인라인 셸 | — | **`!` 지원** (실측: `disable` 없이도 실행 — §3.10) |
+| 자동완성 | O (§14.1) | **O** (§14.1 — 4차 확인) |
 
-**command 쪽이 §5.5의 3층 모델에 더 맞아 보인다.** 하위 명령은 "사용자가 이미 의도를 안다"는 경로라 모델의 판정이 필요 없고, `bin/loadout preset $1`로 직행하면 된다. 판정이 필요한 자연어는 어차피 루트 스킬이 받는다.
+**command로 간다.** 하위 명령은 "사용자가 이미 의도를 안다"는 경로라 모델의 판정이 필요 없고, `!`\`bin/loadout preset $ARGUMENTS`로 직행한다. 판정이 필요한 자연어는 루트 스킬이 받는다. on-invoke도 command가 싸다.
 
-**그러나 확인 안 된 것이 있다.** ① `$1`이 실제로 넘어가는지 ② `!` 인라인 실행의 출력이 모델에게 어떻게 보이는지 ③ command도 `eval`로 검증되는지 ④ command의 description에 1536자를 넣을 수 있는지(방어 예산). **§8.6대로 `commands/`의 표준을 먼저 훑고 결정한다.**
+#### 자동완성에 예외를 두지 않는다 — 13개 전부 command (사용자 결정, 4차)
 
-**현재 상태:** `skills/apply/SKILL.md` 하나만 스킬로 존재한다. 나머지 11개를 만들기 **전에** 결정해야 두 번 만들지 않는다.
+이전 판은 `new`·`edit`·`delete`를 "상호작용/확인 필요"라며 command에서 빼고 루트 스킬로만 부르려 했다. **사용자가 뒤집었다** — "전부 자동완성에 떴으면 좋겠어. command로 구현되든 스킬로 구현되든."
+
+**두 축을 분리하면 예외가 필요 없다.**
+
+```
+자동완성에 뜨는가   =  commands/ 에 항목이 있는가          ← 13개 전부 O
+!로 즉시 실행하는가  =  되돌릴 수 있는가                    ← 별개 축
+```
+
+**그래서 13개 전부 `commands/` 항목을 갖되, 본문만 다르다.**
+
+```
+preset status list sync doctor attach detach install save
+  →  본문에 !`bin/loadout <action> $ARGUMENTS`   (즉시 실행)
+
+new edit delete uninstall
+  →  본문이 지시문 (! 없음). "확인/입력을 받고 bin/loadout 을 불러라"
+     자동완성에는 뜬다 (항목이 있으므로). 실행만 모델을 거친다
+```
+
+**자동완성은 항목의 존재만 보지 본문을 안 본다**(§14.1). 그래서 `delete`도 `/loadout:` 목록에 뜨면서, 실행은 확인을 거친다. 발견 가능성과 안전을 **둘 다** 가진다.
+
+#### 남은 확인 (엔진 작성 중 드러남)
+
+① `!` 인라인 실행의 출력이 모델에게 어떻게 보이는지(§4의 스크립트 출력 → 채팅 출력 경로) ② command도 `claude plugin eval`로 검증되는지 ③ command의 description에 방어 문단(1536자)을 넣을 수 있는지. **codex가 `!` command 실사례를 갖고 있다**(`commands/cancel.md` = `disable` + `!`\`node …\`) — §8.6대로 먼저 훑는다.
 
 ---
 

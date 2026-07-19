@@ -72,9 +72,10 @@ before routing:
 | `edit <name>` | Edit a preset. |
 | `delete <name>` | Delete a preset. **Confirm first.** |
 
-Deterministic intents also have their own slash command (`/loadout:status`,
-`/loadout:preset`, …) that runs the engine directly. `new`, `edit` and `delete` need a
-conversation, so they are reached only through this skill.
+Every intent also has its own slash command (`/loadout:preset`, `/loadout:status`, …),
+so all thirteen autocomplete under `/loadout:`. The deterministic ones run the engine
+inline; `new`, `edit`, `delete` and `uninstall` take confirmation or input first, then call
+it — but they still autocomplete, because the command entry exists regardless of its body.
 
 ## Rules
 
