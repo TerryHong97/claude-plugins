@@ -5,5 +5,9 @@ context-handoff.md
 # eval run output — claude plugin eval writes ./evals/results/<timestamp>/
 evals/results/
 
+# Python bytecode — the hook imports the engine as a module, which writes these
+__pycache__/
+*.pyc
+
 # macOS
 .DS_Store
