@@ -209,7 +209,7 @@ fi
 # ---------------------------------------------------------------- E2E git hiding
 if group E2E || [ -z "$ONLY" ]; then
 echo "E2E — the hidden-write property on a real git worktree"
-# untracked mode (like kurve): no committed settings.json -> exclude
+# untracked mode (the common real-world case): no committed settings.json -> exclude
 fx_init
 fx_installed feature-dev@cp superpowers@cp
 fx_user_false feature-dev@cp superpowers@cp

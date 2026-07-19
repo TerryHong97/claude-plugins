@@ -78,7 +78,7 @@ S9  디스패치      argparse
 | ~~**M5**~~ ✔ | `install`·`uninstall` | ✔ L1(가짜 CLI) + **L2 격리에서 진짜 CLI**: 저장소 자신을 디렉터리 마켓플레이스로 install, `installed_plugins.json`·유저 스코프 정확, 실환경 무접촉 | ✔ **`marketplace add`는 동기** — 반환 즉시 `known_marketplaces.json` 반영(로컬은 `source:"directory"`) |
 | ~~**M6**~~ ✔ | 훅 | ✔ 판정 5종 픽스처 통과 + **~14ms**(<0.1s) + 건강 시 침묵(사용자 정정 반영) | §14.2-4(재시작 없이 반영): 라이브 세션 필요 — 헤드리스 미측, 사용자 확인 몫 |
 | ~~**M7**~~ ✔ | `commands/` 13 + SKILL.md 개정 + `references/` 3 | ✔ `plugin details`가 13 커맨드+훅 인식. `claude -p "/loadout:list"` end-to-end 스모크(한국어 중계 확인). 자동완성은 **재시작 후 사용자 확인** | — |
-| ~~**M8**~~ ✔ | eval + 실전 E2E | ✔ eval 스위트 10케이스 작성(GA 대기) + **`claude -p` 오탐 프로브 10/10**(트리거 5 발화·스킵 5 미발화) + **실 git 워크트리 E2E 양쪽 모드**(exclude/skip-worktree) + kurve 읽기 전용 대조 | eval GA 실행 / §14.2-1 MCP 재연결: 라이브 세션 필요 — 미측 |
+| ~~**M8**~~ ✔ | eval + 실전 E2E | ✔ eval 스위트 10케이스 작성(GA 대기) + **`claude -p` 오탐 프로브 10/10**(트리거 5 발화·스킵 5 미발화) + **실 git 워크트리 E2E 양쪽 모드**(exclude/skip-worktree) + 실 워크트리 읽기 전용 대조 | eval GA 실행 / §14.2-1 MCP 재연결: 라이브 세션 필요 — 미측 |
 
 **M8 이후는 릴리스**(§5.4)로, 이 계획의 범위 밖이다.
 
@@ -88,7 +88,7 @@ S9  디스패치      argparse
 |---|---|---|---|
 | **L1 유닛** (M2~) | `HOME` 오버라이드 + PATH 앞에 **가짜 `claude` 심**(호출 기록·픽스처 변조) | 완전 | 엔진 로직·거부 코드·출력 — 빠르고 결정론적 |
 | **L2 통합** (M5~) | **`CLAUDE_CONFIG_DIR` 격리** + 진짜 `claude` CLI + 디렉터리 마켓플레이스 | 완전 (M0 실측) | CLI 실호출 경로 — install/enable 이 실제로 파일을 옳게 쓰나 |
-| **L3 E2E** (M8) | 실환경 + kurve 실워크트리. **백업 → 실행 → 검증 → 복구**(§9 프로토콜) | 수동 | 진짜 사용. MCP 재시작, 자동완성, 오탐 |
+| **L3 E2E** (M8) | 실환경 + 실제 git 워크트리. **백업 → 실행 → 검증 → 복구**(§9 프로토콜) | 수동 | 진짜 사용. MCP 재시작, 자동완성, 오탐 |
 
 심이 가능한 이유: 엔진이 CLI를 PATH의 `claude`로 찾는다(S4). 격리가 가능한 이유: 엔진이 `<CFG>`를 CLI와 같은 규칙으로 해석한다(ENGINE §0.4 보정).
 
