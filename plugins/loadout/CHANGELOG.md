@@ -5,7 +5,9 @@ All notable changes to this plugin are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.0] - 2026-07-19
+
+First release. Tagged `loadout--v0.1.0`.
 
 ### Added
 
@@ -70,8 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Note
 
-Not released yet, but the plugin is now functional. `bin/loadout` (the python3 engine, all
-13 actions), the SessionStart hook, `commands/` (13 slash commands), and `references/` are
-implemented and covered by `tests/run.sh` (71 cases) plus a `claude -p` misfire probe
-(10/10). Autocomplete and MCP-reconnect-on-restart still want a real interactive session to
-confirm. The first tag will be `loadout--v0.1.0`.
+`bin/loadout` (the python3 engine, all 13 actions), the SessionStart hook, `commands/`
+(13 slash commands), and `references/` are implemented and covered by `tests/run.sh`
+(71 cases) plus a `claude -p` misfire probe (10/10). Autocomplete and MCP-reconnect-on-restart
+still want a real interactive session to confirm.
