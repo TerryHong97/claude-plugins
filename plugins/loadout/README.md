@@ -6,8 +6,8 @@
 
 > *Loadout* is borrowed from games: the kit you pick for the mission you're on.
 
-> **Status: `v0.1.1`.** The engine, hook, 13 commands, and docs are implemented and
-> covered by a 71-case test suite plus a 10/10 misfire probe. See
+> **Status: `v0.1.2`.** The engine, hook, 13 commands, and docs are implemented and
+> covered by an 82-case test suite plus a 10/10 misfire probe. See
 > [`docs/loadout/DESIGN.md`](../../docs/loadout/DESIGN.md).
 
 ## Overview

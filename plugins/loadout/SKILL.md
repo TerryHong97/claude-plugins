@@ -94,9 +94,17 @@ before routing:
 | `delete <name>` | Delete a preset. **Confirm first.** |
 
 Every intent also has its own slash command (`/loadout:preset`, `/loadout:status`, …),
-so all thirteen autocomplete under `/loadout:`. The deterministic ones run the engine
-inline; `new`, `edit`, `delete` and `uninstall` take confirmation or input first, then call
-it — but they still autocomplete, because the command entry exists regardless of its body.
+so all thirteen autocomplete under `/loadout:`. **A slash command tolerates natural language
+after the verb** — `/loadout:install <url> 이거 설치해줘` works, not just the bare arguments:
+
+- The four with no argument (`status`, `list`, `sync`, `doctor`) run the engine inline; the
+  engine ignores any stray words the user typed.
+- The nine that take an argument (`preset`, `equip`, `unequip`, `save`, `install`, `new`,
+  `edit`, `delete`, `uninstall`) are model-mediated: the command reads the user's words,
+  extracts the real argument (id, name, url, tier), and calls the engine cleanly. This is
+  also where confirmation (`delete`, `uninstall`) and input assembly happen.
+
+The colon-verb pins the intent; the words after it are a natural-language slot.
 
 ## Rules
 

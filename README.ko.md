@@ -15,7 +15,7 @@ claude plugin marketplace add TerryHong97/claude-plugins
 
 | 플러그인 | | |
 |---|---|---|
-| [**loadout**](plugins/loadout/README.ko.md) | git 워크트리마다 다른 플러그인 조합. | `v0.1.1` |
+| [**loadout**](plugins/loadout/README.ko.md) | git 워크트리마다 다른 플러그인 조합. | `v0.1.2` |
 
 상세 설명은 각 플러그인의 README에 있습니다. 이 표는 색인일 뿐입니다.
 

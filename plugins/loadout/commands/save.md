@@ -4,6 +4,13 @@ allowed-tools: Bash(*/bin/loadout*)
 argument-hint: <name>
 ---
 
-!`"${CLAUDE_PLUGIN_ROOT}/bin/loadout" save $ARGUMENTS`
+The user invoked the **save** intent. Their words — natural language is fine — are:
+$ARGUMENTS
 
-The block above is the engine's output. Relay it to the user in their language (the engine speaks English). If it begins with `loadout: REFUSED`, resolve it using the plugin's `references/errors.md`: for an exit-2 code ask the user the question it implies, then re-run the engine with the right flag. Report what got turned on or off — never let an excluded team plugin pass silently.
+Pull out the new preset name, ignoring filler ("지금 이 조합을 …로 저장해줘"). Then run:
+
+    "${CLAUDE_PLUGIN_ROOT}/bin/loadout" save <name> --json
+
+On `UNKNOWN_ORIGIN` (exit 2) the engine lists enabled plugins with no known origin; ask the
+user which to include and re-run with `--with a@b,c@d` (or `--with ''` to include none), per
+`references/errors.md`. Relay the result in the user's language.

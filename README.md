@@ -15,7 +15,7 @@ them in `/plugin > Discover`.
 
 | Plugin | | |
 |---|---|---|
-| [**loadout**](plugins/loadout) | A different set of plugins per git worktree. | `v0.1.1` |
+| [**loadout**](plugins/loadout) | A different set of plugins per git worktree. | `v0.1.2` |
 
 Each plugin's own README has the details; this table is just the index.
 

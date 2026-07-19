@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "loadout",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Enable a different set of plugins in each git worktree. One repository, many loadouts.",
   "author": {
     "name": "TerryHong97",

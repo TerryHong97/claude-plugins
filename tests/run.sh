@@ -239,6 +239,23 @@ if (cd "$WT" && git show "HEAD:.claude/settings.json" | python3 -c "import sys,j
 fx_cleanup
 fi
 
+# ---------------------------------------------------------------- NL tolerance
+if group NL || [ -z "$ONLY" ]; then
+echo "NL — no-arg commands ignore trailing natural language"
+fx_init
+fx_installed feature-dev@cp
+fx_user_false feature-dev@cp
+fx_presets '{"presets":{"backend":["feature-dev@cp"]},"_resident":[],"_native":[]}'
+ae 0 "status ignores stray words"  -- lo status 지금 뭐 켜졌어
+aj "list ignores stray words"      "o['ok']==True"          -- lo list 목록 좀 보여줘
+ae 0 "doctor ignores stray words"  -- lo doctor 문제 없나 봐줘
+ae 0 "sync ignores stray words"    -- lo sync 지금 동기화
+ae 0 "doctor --fix still parses"   -- lo doctor --fix
+# arg-taking commands stay strict at the engine layer (the model extracts args for them)
+ae 2 "install stays strict on NL"  -- lo install https://x/y 이거설치해줘
+fx_cleanup
+fi
+
 echo "----------------------------------------"
 printf 'passed %d, failed %d\n' "$PASS" "$FAIL"
 rm -f "$OUTF"

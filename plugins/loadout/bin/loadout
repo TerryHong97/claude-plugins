@@ -1141,13 +1141,18 @@ def build_parser():
     p = argparse.ArgumentParser(prog="loadout", add_help=True)
     sub = p.add_subparsers(dest="action", required=True)
 
-    def add(name, **kw):
+    def add(name, ignore_extra=False, **kw):
         sp = sub.add_parser(name, **kw)
         sp.add_argument("--json", action="store_true")
+        if ignore_extra:
+            # No-argument command: swallow any trailing tokens instead of erroring on
+            # them. There is nothing to extract, so a slash command like
+            # `/loadout:status 지금 뭐 켜졌어?` just runs status and ignores the words.
+            sp.add_argument("_extra", nargs="*", help=argparse.SUPPRESS)
         return sp
 
-    sp = add("status")
-    sp = add("list")
+    sp = add("status", ignore_extra=True)
+    sp = add("list", ignore_extra=True)
 
     sp = add("preset")
     sp.add_argument("name", nargs="?")
@@ -1159,7 +1164,7 @@ def build_parser():
     sp = add("unequip")
     sp.add_argument("plugin")
 
-    sp = add("sync")
+    sp = add("sync", ignore_extra=True)
 
     sp = add("save")
     sp.add_argument("name")
@@ -1189,7 +1194,7 @@ def build_parser():
     sp.add_argument("--yes", action="store_true")
     sp.add_argument("--keep-data", action="store_true")
 
-    sp = add("doctor")
+    sp = add("doctor", ignore_extra=True)
     sp.add_argument("--fix", action="store_true")
 
     return p

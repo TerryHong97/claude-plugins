@@ -6,4 +6,8 @@ argument-hint: [--fix]
 
 !`"${CLAUDE_PLUGIN_ROOT}/bin/loadout" doctor $ARGUMENTS`
 
-The block above is the engine's output. Relay it to the user in their language (the engine speaks English). If it begins with `loadout: REFUSED`, resolve it using the plugin's `references/errors.md`: for an exit-2 code ask the user the question it implies, then re-run the engine with the right flag. Report what got turned on or off — never let an excluded team plugin pass silently.
+The block above is the engine's output (extra natural-language words in the arguments are
+ignored — doctor takes only `--fix`). Relay it to the user in their language. **If the
+user's words asked to fix or repair the problems** (and `--fix` wasn't already run), re-run
+`"${CLAUDE_PLUGIN_ROOT}/bin/loadout" doctor --fix` and relay that instead. If the output
+begins with `loadout: REFUSED`, resolve it using `references/errors.md`.

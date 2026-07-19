@@ -4,6 +4,13 @@ allowed-tools: Bash(*/bin/loadout*)
 argument-hint: <plugin@marketplace>
 ---
 
-!`"${CLAUDE_PLUGIN_ROOT}/bin/loadout" equip $ARGUMENTS`
+The user invoked the **equip** intent. Their words — natural language is fine — are:
+$ARGUMENTS
 
-The block above is the engine's output. Relay it to the user in their language (the engine speaks English). If it begins with `loadout: REFUSED`, resolve it using the plugin's `references/errors.md`: for an exit-2 code ask the user the question it implies, then re-run the engine with the right flag. Report what got turned on or off — never let an excluded team plugin pass silently.
+Pull out the plugin id (`name@marketplace`), ignoring filler. If they named a plugin but not
+its marketplace, run `loadout list` and match it against the installed candidates. Then run:
+
+    "${CLAUDE_PLUGIN_ROOT}/bin/loadout" equip <plugin@marketplace> --json
+
+Follow `references/errors.md` for exit-2 codes (e.g. `NOT_INSTALLED` → offer to install it
+`guest` first). Relay the result in the user's language.
