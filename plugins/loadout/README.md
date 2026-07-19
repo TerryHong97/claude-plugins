@@ -6,8 +6,8 @@
 
 > *Loadout* is borrowed from games: the kit you pick for the mission you're on.
 
-> **Status: `v0.1.2`** — the engine, SessionStart hook, 13 commands, and docs are all in,
-> covered by an 82-case test suite and a 10/10 misfire probe. Full design in
+> **Status: `v0.1.3`** — the engine, SessionStart hook, 13 commands, and docs are all in,
+> covered by an 83-case test suite and a 10/10 misfire probe. Full design in
 > [`docs/loadout/DESIGN.md`](../../docs/loadout/DESIGN.md).
 
 ## The problem

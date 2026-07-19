@@ -5,6 +5,22 @@ All notable changes to this plugin are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-07-19
+
+### Changed
+
+- `list` now expands each preset into a tree of its member plugins (`├─`/`└─`) instead of
+  showing only a count, so you can see what a preset contains at a glance. Members that
+  aren't installed are flagged `(not installed)`; `--json` gains a `members` array per preset.
+
+### Docs
+
+- Refactored all four READMEs (root + plugin, English + Korean) for readability — a
+  scenario-first problem statement, a grouped command reference, and an optional "under the
+  hood" section. The Korean translations were rewritten in polite 존댓말.
+- Removed `docs/loadout/BUILD.md` (a spent build plan); its three-layer test strategy moved
+  to `tests/README.md`.
+
 ## [0.1.2] - 2026-07-19
 
 ### Changed

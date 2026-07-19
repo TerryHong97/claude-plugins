@@ -11,7 +11,7 @@
     {
       "name": "loadout",
       "description": "Enable a different set of plugins in each git worktree. One repository, many loadouts.",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "author": {
         "name": "TerryHong97",
         "url": "https://github.com/TerryHong97"

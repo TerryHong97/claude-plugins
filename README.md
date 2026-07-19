@@ -14,7 +14,7 @@ Or browse the plugins interactively in `/plugin > Discover`.
 
 ## Plugins
 
-- [**loadout**](plugins/loadout) `v0.1.2` — run a different set of plugins in each git
+- [**loadout**](plugins/loadout) `v0.1.3` — run a different set of plugins in each git
   worktree. One repository, many loadouts.
 
 Each plugin's own README has the full story; this list is just the index.

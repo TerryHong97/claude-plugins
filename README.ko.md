@@ -14,7 +14,7 @@ claude plugin install <name>@terryhong97
 
 ## 플러그인
 
-- [**loadout**](plugins/loadout/README.ko.md) `v0.1.2` — git 워크트리마다 다른 플러그인
+- [**loadout**](plugins/loadout/README.ko.md) `v0.1.3` — git 워크트리마다 다른 플러그인
   조합을 켠다. 하나의 저장소, 여러 개의 loadout.
 
 상세한 이야기는 각 플러그인의 README에 있습니다. 이 목록은 색인일 뿐입니다.
