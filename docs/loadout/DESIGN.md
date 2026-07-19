@@ -1218,7 +1218,7 @@ SessionStart 훅이 첫 줄에 상태를 띄운다(§9).
 
 | 구분 | 명령 | 하는 일 |
 |---|---|---|
-| **가져오기** | `loadout:install <github|plugin@mp> <층위>` | **★ 신설.** 설치 + 층위 배치(native/resident/guest). **층위 미지정 시 반드시 묻는다**(결정 38). 멱등 |
+| **가져오기** | `loadout:install <github|plugin@mp> <층위>` | **★ 신설.** 설치 + 층위 배치(native/resident/guest). **층위 미지정 시 반드시 묻는다.** 멱등 — **재실행(id + 층위) = 층위 변경**(결정 38) |
 | | `loadout:uninstall <plugin@mp>` | **★ 신설.** 제거 + 프리셋 정의에서 참조 정리. **인자는 플러그인 ID다**(GitHub 링크가 아니다 — 지울 때는 이미 설치된 것을 이름으로 지목한다). **확인 필수** |
 | **적용** | `loadout:preset <이름>` | 프리셋 적용. 리셋 후 적용이라 전환도 동일 |
 | | `loadout:sync` | 팀 변경 받기 (skip-worktree가 pull을 막았을 때) |
@@ -1321,7 +1321,7 @@ loadout install       →  설치 + 유저 스코프 OFF   ← 프리셋 '후보
 ```
 loadout:install <github-링크 | plugin@mp> <native|resident|guest>
   0. 층위 인자가 없으면 → 엔진이 거부. 스킬/커맨드가 사용자에게 묻고 재실행 (결정 38)
-  1. 인벤토리에 이미 있나?          → 있으면 설치 건너뜀 (재설치 안 함)
+  1. 인벤토리에 이미 있나?          → 있으면 설치 건너뛰고 3번(층위 배치)만 = ★ 층위 변경
   2. 없으면 marketplace add <링크>  → install --scope user
   3. ★ 층위 배치 (설치가 유저 스코프를 켜버렸으므로 — §3.13 ③):
        guest    → disable --scope user                       (프리셋 후보)
@@ -1625,7 +1625,7 @@ doctor
 33. **`doctor`에 `--fix`를 둔다**(2026-07-17, 4차). `adopt`의 일괄 수습 역할을 흡수한다. 새 동사가 아니라 플래그라 `doctor` 출력에서 바로 보인다 — 발견 가능성이 오히려 낫다.
 35. **플러그인이 켜지는 이유는 정확히 다섯 위상이다 — team · native · resident · booked · walk-in**(2026-07-17, 5차). 실측(§4.6.1)으로 스코프 병합이 확정됐다 — 유저 true 는 모든 워크트리에 새고(규칙 A), 프로젝트 false 가 유저 true 를 이긴다(규칙 B). `native`(유저 스코프, 어디든)와 `resident`(loadout이 워크트리마다 씀)는 다른 위상이다 — native는 갓 만든 워크트리·메인·비-git 폴더에도 즉시 켜지고 resident는 아니다. loadout은 규칙 A로 부트스트랩되는 **첫 `native`**이고, 다른 유저-스코프-켜짐 플러그인은 doctor가 **세 갈래**(native 유지 / resident 편입 / 끔 — §10.2)로 처리한다. **핵심은 native와 "표류"가 같은 상태이고 `_native` 기록 여부만 다르다는 것.**
 37. **엔진·훅의 런타임은 python3 단일이다**(2026-07-17, 5차). bash는 Windows를 배제하고, node/bun은 설치가 보장되지 않는다. python3는 훅이 이미 요구한다(결정 26). README에 요구사항을 명시하고 **Windows는 known limitation으로 정직하게 문서화한다**(§16).
-38. **`install`은 층위 인자를 요구한다 — `native`/`resident`/`guest`**(2026-07-17, 5차, 사용자 결정). **층위가 명시되지 않으면 엔진이 거부하고, 스킬/커맨드는 반드시 사용자에게 물은 뒤 재실행한다.** guest = 설치 + 전부 OFF(프리셋 후보), resident = `_resident` 등재, native = 유저 스코프 유지 + `_native` 등재. 어느 경로든 바닐라 설치가 남긴 활성화 찌꺼기를 정리한다(§7.4).
+38. **`install`은 층위 인자를 요구한다 — `native`/`resident`/`guest`**(2026-07-17, 5차, 사용자 결정). **층위가 명시되지 않으면 엔진이 거부하고, 스킬/커맨드는 반드시 사용자에게 물은 뒤 재실행한다.** guest = 설치 + 전부 OFF(프리셋 후보), resident = `_resident` 등재, native = 유저 스코프 유지 + `_native` 등재. 어느 경로든 바닐라 설치가 남긴 활성화 찌꺼기를 정리한다(§7.4). **층위 변경도 이 액션이다 — 이미 설치된 플러그인에 다른 층위로 `install`을 재실행하면 설치는 건너뛰고 층위만 옮긴다**(멱등의 연장, 중복 설치 무해 실측 — §3.13). 이때 인자는 URL이 아니라 **plugin id**를 받는다(새것은 URL, 있는 것은 id — `uninstall`과 같은 관례). 별도의 층위-변경 액션은 만들지 않는다.
 
 36. **위상 이름은 거처(residency) 계열, 그릇 이름은 `preset`**(2026-07-17, 5차). `native`/`resident`/`guest`(booked·walk-in)가 "왜 켜졌나"(플러그인 상태)를 named하고, `preset`은 "묶음"(그릇)을 named한다 — 두 층위다(§1.2.1, §17.5). 데이터 키: `_native`·`_resident` 리스트, `_loadout.{preset, walk_in}`. `loadout` 자신은 엔진의 **자기참조점 넷**(preset·save·doctor·status)에서 `${CLAUDE_PLUGIN_ROOT}` id로 예외 처리된다(§10.1).
 

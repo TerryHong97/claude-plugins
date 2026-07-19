@@ -64,7 +64,7 @@ before routing:
 
 | Intent | Meaning |
 |---|---|
-| `install <github-url> <tier>` | Install a plugin and place it at a tier: `native` (on everywhere), `resident` (on wherever loadout is used), or `guest` (installed but off — a preset candidate). **If the tier is missing, ask the user before running.** Only `native` leaves user scope on. Idempotent. |
+| `install <github-url> <tier>` | Install a plugin and place it at a tier: `native` (on everywhere), `resident` (on wherever loadout is used), or `guest` (installed but off — a preset candidate). **If the tier is missing, ask the user before running.** Only `native` leaves user scope on. Idempotent — re-running with a plugin id and a different tier just moves it to that tier. |
 | `uninstall <plugin@marketplace>` | Remove a plugin and clean up references to it in presets. Takes a plugin id, never a URL. **Confirm first** — it drops the plugin's data directory. |
 | `preset <name>` | Put a preset on this worktree. Also how you switch — it resets to the team baseline first. |
 | `sync` | Pull the team's changes into this worktree, keeping the loadout. |
