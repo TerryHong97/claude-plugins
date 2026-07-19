@@ -1216,7 +1216,7 @@ SessionStart 훅이 첫 줄에 상태를 띄운다(§9).
 
 ## 7. 명령 세트
 
-**액션은 13개다**(2026-07-17 4차 개정: 12개 → 13개). `install`/`uninstall`이 신설되고, `add`/`drop`이 `attach`/`detach`로 개명되고, `adopt`이 폐기됐다. 근거는 §7.4.
+**액션은 13개다**(2026-07-17 4차 개정: 12개 → 13개). **각 액션의 정확한 인자·거부 코드·출력 형식은 [ENGINE.md](ENGINE.md)가 명세한다**(결정 39 — 이 절은 "무엇을", 계약은 "정확히 어떤 입출력으로"). `install`/`uninstall`이 신설되고, `add`/`drop`이 `attach`/`detach`로 개명되고, `adopt`이 폐기됐다. 근거는 §7.4.
 
 | 구분 | 명령 | 하는 일 |
 |---|---|---|
@@ -1622,18 +1622,17 @@ doctor
 27. **마켓플레이스 엔트리에 `relevance`를 쓰지 않는다**(2026-07-17). 추천 신호(`cli`/`hosts`/`filesRead`/`manifestDeps`/`cwd`)는 특정 스택을 겨냥하는 플러그인용인데, **loadout은 어느 저장소에서든 떠야 한다**(§5.1). 신호가 성립하지 않는다.
 28. **`metadata.version`을 쓰지 않는다**(2026-07-17, 3차). 1:N에서 "마켓플레이스 버전"은 의미가 없고, 참조 사례는 `metadata` 블록 자체가 없다(§3.11). 결과로 version이 2곳으로 줄고 **`tag`·`validate`가 둘 다 대조하므로 사각지대가 0이 된다**(§5.4.1). §16의 리스크 한 항목이 이걸로 사라졌다.
 29. **`README`·`LICENSE`는 플러그인마다 둔다. `CHANGELOG`도 플러그인 단위다. `docs/`는 저장소 루트에 둔다**(2026-07-17, 3차). 앞의 둘은 네이티브 표준이고(40/51, 39/51 — §3.11), `CHANGELOG`는 표준에 없지만(0/51) §1.1의 목표상 필요하며 플러그인 단위여야 1:N에서 의미가 성립한다. `docs/`를 플러그인 안에 넣으면 스캔된다(§5.3).
+30. **오탐 방어는 description의 TRIGGER/SKIP이 전담한다**(2026-07-17, 3차). frontmatter 차단(`disable-model-invocation`)은 슬래시를 죽이므로 못 쓰고(§3.10), 설정 차단(`skillOverrides`)은 **플러그인 스킬에 아예 적용되지 않는다**(§3.12 — 코드가 `source==="plugin"`을 하드 배제. 마켓플레이스 설치본으로 실측). **남는 수단이 description 하나뿐이며, 이건 선택이 아니라 유일한 선택지다.** 따라서 **`claude plugin eval`이 필수**가 된다 — 이 방어를 검증할 유일한 도구다(§5.4.2).
 31. **`install`/`uninstall`을 둔다. `adopt`을 폐기한다**(2026-07-17, 4차). 결정 13의 반전 — 근거는 §7.4. `install`은 **GitHub 링크를 기본 인자로** 받고(사용자: "99%는 깃헙 링크가 온다"), **멱등하며**(중복 설치 무해 — §3.13 실측), 반드시 **설치 직후 층위 배치**를 한다(5차 보정: guest/resident는 `disable --scope user`, native만 유저 스코프 유지+`_native` 기록 — 결정 38). 바닐라와 갈리는 결정적 지점이다.
 32. **`add`/`drop` → ~~`attach`/`detach`~~(4차) → `equip`/`unequip`(5차 재개명).** `add`는 `install`과 헷갈렸고(사용자 지적), `attach`도 어색했다(사용자 지적) — **부착은 부품 층위**(총기에 조준경)의 동사이고, 아이템을 로드아웃에 넣는 정본 동사는 **장착(equip)**이다. 셋은 층이 다르다 — `install`(이 컴퓨터로 가져옴) / `equip`(이 워크트리에만 임시로 = walk-in 생성) / `preset`(프리셋 통째로). 근거·폐기 후보 전체는 §17.4.
 33. **`doctor`에 `--fix`를 둔다**(2026-07-17, 4차). `adopt`의 일괄 수습 역할을 흡수한다. 새 동사가 아니라 플래그라 `doctor` 출력에서 바로 보인다 — 발견 가능성이 오히려 낫다.
-35. **플러그인이 켜지는 이유는 정확히 다섯 위상이다 — team · native · resident · booked · walk-in**(2026-07-17, 5차). 실측(§4.6.1)으로 스코프 병합이 확정됐다 — 유저 true 는 모든 워크트리에 새고(규칙 A), 프로젝트 false 가 유저 true 를 이긴다(규칙 B). `native`(유저 스코프, 어디든)와 `resident`(loadout이 워크트리마다 씀)는 다른 위상이다 — native는 갓 만든 워크트리·메인·비-git 폴더에도 즉시 켜지고 resident는 아니다. loadout은 규칙 A로 부트스트랩되는 **첫 `native`**이고, 다른 유저-스코프-켜짐 플러그인은 doctor가 **세 갈래**(native 유지 / resident 편입 / 끔 — §10.2)로 처리한다. **핵심은 native와 "표류"가 같은 상태이고 `_native` 기록 여부만 다르다는 것.**
-37. **엔진·훅의 런타임은 python3 단일이다**(2026-07-17, 5차). bash는 Windows를 배제하고, node/bun은 설치가 보장되지 않는다. python3는 훅이 이미 요구한다(결정 26). README에 요구사항을 명시하고 **Windows는 known limitation으로 정직하게 문서화한다**(§16).
-38. **`install`은 층위 인자를 요구한다 — `native`/`resident`/`guest`**(2026-07-17, 5차, 사용자 결정). **층위가 명시되지 않으면 엔진이 거부하고, 스킬/커맨드는 반드시 사용자에게 물은 뒤 재실행한다.** guest = 설치 + 전부 OFF(프리셋 후보), resident = `_resident` 등재, native = 유저 스코프 유지 + `_native` 등재. 어느 경로든 바닐라 설치가 남긴 활성화 찌꺼기를 정리한다(§7.4). **층위 변경도 이 액션이다 — 이미 설치된 플러그인에 다른 층위로 `install`을 재실행하면 설치는 건너뛰고 층위만 옮긴다**(멱등의 연장, 중복 설치 무해 실측 — §3.13). 이때 인자는 URL이 아니라 **plugin id**를 받는다(새것은 URL, 있는 것은 id — `uninstall`과 같은 관례). 별도의 층위-변경 액션은 만들지 않는다.
-
-36. **위상 이름은 거처(residency) 계열, 그릇 이름은 `preset`**(2026-07-17, 5차). `native`/`resident`/`guest`(booked·walk-in)가 "왜 켜졌나"(플러그인 상태)를 named하고, `preset`은 "묶음"(그릇)을 named한다 — 두 층위다(§1.2.1, §17.5). 데이터 키: `_native`·`_resident` 리스트, `_loadout.{preset, walk_in}`. `loadout` 자신은 엔진의 **자기참조점 넷**(preset·save·doctor·status)에서 `${CLAUDE_PLUGIN_ROOT}` id로 예외 처리된다(§10.1).
-
 34. **13개 액션 전부 `commands/` 항목을 갖는다 — 자동완성에 예외를 두지 않는다**(2026-07-17, 4차, 사용자 결정). command도 자동완성됨이 확인됐다(§14.1). "자동완성에 뜨는가"(항목 존재)와 "`!`로 즉시 실행하는가"(가역성)는 별개 축이라, `new`·`edit`·`delete`·`uninstall`도 항목은 두되 본문에서 확인/입력을 거친다. 하위 스킬은 없다.
+35. **플러그인이 켜지는 이유는 정확히 다섯 위상이다 — team · native · resident · booked · walk-in**(2026-07-17, 5차). 실측(§4.6.1)으로 스코프 병합이 확정됐다 — 유저 true 는 모든 워크트리에 새고(규칙 A), 프로젝트 false 가 유저 true 를 이긴다(규칙 B). `native`(유저 스코프, 어디든)와 `resident`(loadout이 워크트리마다 씀)는 다른 위상이다 — native는 갓 만든 워크트리·메인·비-git 폴더에도 즉시 켜지고 resident는 아니다. loadout은 규칙 A로 부트스트랩되는 **첫 `native`**이고, 다른 유저-스코프-켜짐 플러그인은 doctor가 **세 갈래**(native 유지 / resident 편입 / 끔 — §10.2)로 처리한다. **핵심은 native와 "표류"가 같은 상태이고 `_native` 기록 여부만 다르다는 것.**
+36. **위상 이름은 거처(residency) 계열, 그릇 이름은 `preset`**(2026-07-17, 5차). `native`/`resident`/`guest`(booked·walk-in)가 "왜 켜졌나"(플러그인 상태)를 named하고, `preset`은 "묶음"(그릇)을 named한다 — 두 층위다(§1.2.1, §17.5). 데이터 키: `_native`·`_resident` 리스트, `_loadout.{preset, walk_in}`. `loadout` 자신은 엔진의 **자기참조점 넷**(preset·save·doctor·status)에서 `${CLAUDE_PLUGIN_ROOT}` id로 예외 처리된다(§10.1).
+37. **엔진·훅의 런타임은 python3 단일이다**(2026-07-17, 5차). bash는 Windows를 배제하고, node/bun은 설치가 보장되지 않는다. python3는 훅이 이미 요구한다(결정 26). README에 요구사항을 명시하고 **Windows는 known limitation으로 정직하게 문서화한다**(§16).
+39. **엔진 인터페이스 계약은 [ENGINE.md](ENGINE.md)다**(2026-07-19 확정, 사용자 승인). 13개 액션의 인자·거부 코드·출력(사람용/`--json`)·종료 코드를 전부 명세했다. 핵심 규약 — ① **엔진은 절대 묻지 않는다**: 사용자 입력이 필요하면 exit 2 + 기계 판독 코드(`TIER_REQUIRED`·`CONFIRM_REQUIRED`·`CHOICE_REQUIRED`·`UNKNOWN_ORIGIN`)로 거부하고, 모델이 묻고 플래그로 재실행한다 — **거부 코드가 곧 대화 프로토콜이다.** ② 출력은 영어, 번역은 모델 몫. ③ `uninstall`/`delete`는 `--yes` 2단계 — 확인을 모델의 선의가 아니라 구조로 강제. ④ 모든 쓰기 액션은 공통 후처리 5단계(self-defense → resident 재적용 → 숨김 재보장 → 사후 검증/롤백 → 원자적 쓰기+`.bak`)를 통과한다. ⑤ stdlib 전용 python3 단일 파일. **설계가 침묵하던 경계 사례들(위상별 unequip 처방, equip no-op, `preset: null`, 미설치 id 편집 허용, 파일 재독 발견)이 여기서 확정됐다.**
 
-30. **오탐 방어는 description의 TRIGGER/SKIP이 전담한다**(2026-07-17, 3차). frontmatter 차단(`disable-model-invocation`)은 슬래시를 죽이므로 못 쓰고(§3.10), 설정 차단(`skillOverrides`)은 **플러그인 스킬에 아예 적용되지 않는다**(§3.12 — 코드가 `source==="plugin"`을 하드 배제. 마켓플레이스 설치본으로 실측). **남는 수단이 description 하나뿐이며, 이건 선택이 아니라 유일한 선택지다.** 따라서 **`claude plugin eval`이 필수**가 된다 — 이 방어를 검증할 유일한 도구다(§5.4.2).
+38. **`install`은 층위 인자를 요구한다 — `native`/`resident`/`guest`**(2026-07-17, 5차, 사용자 결정). **층위가 명시되지 않으면 엔진이 거부하고, 스킬/커맨드는 반드시 사용자에게 물은 뒤 재실행한다.** guest = 설치 + 전부 OFF(프리셋 후보), resident = `_resident` 등재, native = 유저 스코프 유지 + `_native` 등재. 어느 경로든 바닐라 설치가 남긴 활성화 찌꺼기를 정리한다(§7.4). **층위 변경도 이 액션이다 — 이미 설치된 플러그인에 다른 층위로 `install`을 재실행하면 설치는 건너뛰고 층위만 옮긴다**(멱등의 연장, 중복 설치 무해 실측 — §3.13). 이때 인자는 URL이 아니라 **plugin id**를 받는다(새것은 URL, 있는 것은 id — `uninstall`과 같은 관례). 별도의 층위-변경 액션은 만들지 않는다.
 
 ---
 
