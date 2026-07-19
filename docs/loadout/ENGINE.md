@@ -46,10 +46,10 @@ ${CLAUDE_PLUGIN_ROOT}/bin/loadout <action> [args...] [flags...]
 
 | | 수단 |
 |---|---|
-| 읽기 | `installed_plugins.json` · `~/.claude/settings.json` · `presets.json` · `<wt>/.claude/settings.json` · `git show HEAD:` |
+| 읽기 | `installed_plugins.json` · `<CFG>/settings.json` · `presets.json` · `<wt>/.claude/settings.json` · `git show HEAD:` |
 | 쓰기 | `claude plugin enable/disable/install/uninstall/marketplace` + git(`update-index`, exclude) + `_loadout`/`presets.json` 직접 편집 |
 
-CLI stdout을 상태 파악에 파싱하지 않는다 — 실행 후 파일을 다시 읽어 검증한다. `--scope`는 항상 명시(결정 25): 로드아웃 조작은 `project`, **install 층위 배치·native 편입만 `user`**, 직후 유저 파일 무결성 검증.
+**`<CFG>` = `$CLAUDE_CONFIG_DIR`(설정 시) 또는 `~/.claude`** — CLI가 쓰는 곳과 같은 곳을 읽어야 하기 때문(보정 2026-07-19: `CLAUDE_CONFIG_DIR`가 플러그인 파일까지 완전 격리함을 실측 — 통합 테스트의 격리 수단이기도 하다). `presets.json` 경로도 `<CFG>/loadout/presets.json`. CLI stdout을 상태 파악에 파싱하지 않는다 — 실행 후 파일을 다시 읽어 검증한다. `--scope`는 항상 명시(결정 25): 로드아웃 조작은 `project`, **install 층위 배치·native 편입만 `user`**, 직후 유저 파일 무결성 검증.
 
 ### 0.5 모든 쓰기 액션의 공통 후처리 (순서 고정)
 
@@ -155,6 +155,7 @@ worktree wt-be · preset: backend · mode: exclusive
 **`--json`:** `{"ok":true,"worktree":"…","preset":"backend","mode":"exclusive","plugins":[{"id":"…","on":true,"tier":"booked","mcp":false}],"anomalies":[{"code":"UNRECORDED_NATIVE","id":"awesome-tool@x"}]}`
 
 - `tier` ∈ `native|resident|booked|walk-in|team` + 예외 상태 `unknown`(출처 불명).
+- **중복 소속 시 위상은 하나만**(예: `_resident`에도 있고 프리셋에도 있음): `native > resident > booked > walk-in > team` — 더 넓은 약속이 켜진 이유다(보정 2026-07-19: 계획 수립 중 발견된 계약 공백).
 - 정렬 고정: native → resident → booked → walk-in → team → off. 같은 층위는 id 순.
 
 ### 2.3 `list` (읽기 전용)
