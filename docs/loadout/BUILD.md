@@ -63,17 +63,22 @@ S9  디스패치      argparse
 
 ## 3. 마일스톤
 
+> **전 마일스톤 완료(2026-07-19).** M1~M8 구현·검증 끝. 테스트 스위트 **71 케이스 그린**
+> (`bash tests/run.sh`). 계약 정정 3건(§0.4 워크트리 직접 쓰기 포함)이 계획 수립·구현 중 발생.
+> 잔여 미측(전부 라이브 세션·GA 필요, 헤드리스로 불가): 훅 재시작 없이 반영(§14.2-4),
+> MCP 재연결(§14.2-1), `claude plugin eval` GA 실행. **사용자 실 presets 온보딩은 인터뷰 대기**(§5.5).
+
 | M | 만드는 것 | 완료 기준 | 여는 실측 |
 |---|---|---|---|
 | **M0** | 정찰·격리 확인 (코드 0줄) | ~~`CLAUDE_CONFIG_DIR` 격리 실측~~ ✔ (2026-07-19 — 완전 격리 확인, ENGINE §0.4 보정) · ~~python3 대상 버전~~ ✔ (3.9+) · 착수 직전 `enable/disable/list --help` 재훑기(§8.6) | — |
-| **M1** | S1~S6 + `status`·`list` | 실환경(읽기라 안전)에서 ENGINE §2.2·2.3 출력과 자소 단위 일치. 스크래치 워크트리에서 위상 8케이스 표 통과 | — |
-| **M2** | 테스트 하네스 | `bash tests/run.sh` 그린 — M1 기능 회귀 ~10케이스로 하네스 자체를 검증 | — |
-| **M3** | `new`·`edit`·`delete`·`save` | 5갈래 분해 픽스처(다섯 위상 + unknown 혼합) 통과, `UNKNOWN_ORIGIN`→`--with` 왕복, `NAME_TAKEN`, `delete --yes` 2단계 | — |
-| **M4** ★최대 난도 | S7 파이프라인 + `equip`·`unequip`·`preset`·`sync` | 검증 매트릭스: {tracked, untracked} × {메인 거부} × {팀 원본에 `loadout:false` → self-defense 롤백} × {`--keep-walkins`} × {멱등 재실행}. §3.2 실측표(I·N·Q·L2) 재현 | — (전부 기실측 위) |
-| **M5** | `install`·`uninstall` | L2 격리에서: URL 경로(디렉터리 마켓플레이스 = 이 저장소 자신), `CHOICE_REQUIRED`(플러그인 2개 픽스처 마켓플레이스), `TIER_REQUIRED`, 층위 이동, `--yes` | `marketplace add` → `known_marketplaces.json` 반영이 동기인가 |
-| **M6** | 훅 | 판정 5종 픽스처 통과 + 실측 시간 < 0.1s + 실세션에서 출력 확인 | §14.2-4: 훅이 재시작 없이 반영되는가 |
-| **M7** | `commands/` 13 + SKILL.md 개정 + `references/` 3 | 각 커맨드 `claude -p` 스모크. 자동완성은 **재시작 후 사용자 확인**(§14.1 — 목록은 세션 시작에 굳음) | — |
-| **M8** | eval + 실전 E2E | eval 스위트(트리거 5+ · 스킵 5+) 통과. **kurve 워크트리 2개**에서 실전: 사용자 presets 인터뷰(미결 — 핸드오프 §5) → 실제 적용 | §8.6: `eval --help`·`eval init` 선행 / §14.2-1: MCP 재시작 연결 |
+| ~~**M1**~~ ✔ | S1~S6 + `status`·`list` | ✔ 실환경 읽기 대조 + 위상 8케이스 표 통과(native/resident/booked/walk-in/team/off/anomaly/정렬) | — |
+| ~~**M2**~~ ✔ | 테스트 하네스 | ✔ `fixture.sh`+`fake-claude`+`run.sh`. 하네스가 M1 버그(`git_dirs` 언패킹) 1건 포착 | — |
+| ~~**M3**~~ ✔ | `new`·`edit`·`delete`·`save` | ✔ 5갈래 분해, `UNKNOWN_ORIGIN`→`--with` 왕복, `NAME_TAKEN`, `delete`/`uninstall` 2단계 확인 | — |
+| ~~**M4**~~ ✔ ★최대 난도 | S7 파이프라인 + `equip`·`unequip`·`preset`·`sync` | ✔ {tracked, untracked} × {메인 거부} × {팀 `loadout:false` → self-defense 롤백} × {`--keep-walkins`} × {멱등} 매트릭스 통과 | — |
+| ~~**M5**~~ ✔ | `install`·`uninstall` | ✔ L1(가짜 CLI) + **L2 격리에서 진짜 CLI**: 저장소 자신을 디렉터리 마켓플레이스로 install, `installed_plugins.json`·유저 스코프 정확, 실환경 무접촉 | ✔ **`marketplace add`는 동기** — 반환 즉시 `known_marketplaces.json` 반영(로컬은 `source:"directory"`) |
+| ~~**M6**~~ ✔ | 훅 | ✔ 판정 5종 픽스처 통과 + **~14ms**(<0.1s) + 건강 시 침묵(사용자 정정 반영) | §14.2-4(재시작 없이 반영): 라이브 세션 필요 — 헤드리스 미측, 사용자 확인 몫 |
+| ~~**M7**~~ ✔ | `commands/` 13 + SKILL.md 개정 + `references/` 3 | ✔ `plugin details`가 13 커맨드+훅 인식. `claude -p "/loadout:list"` end-to-end 스모크(한국어 중계 확인). 자동완성은 **재시작 후 사용자 확인** | — |
+| ~~**M8**~~ ✔ | eval + 실전 E2E | ✔ eval 스위트 10케이스 작성(GA 대기) + **`claude -p` 오탐 프로브 10/10**(트리거 5 발화·스킵 5 미발화) + **실 git 워크트리 E2E 양쪽 모드**(exclude/skip-worktree) + kurve 읽기 전용 대조 | eval GA 실행 / §14.2-1 MCP 재연결: 라이브 세션 필요 — 미측 |
 
 **M8 이후는 릴리스**(§5.4)로, 이 계획의 범위 밖이다.
 

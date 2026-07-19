@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `bin/loadout` — the engine (python3, stdlib only, ~3.9+). All 13 actions per
+  `docs/loadout/ENGINE.md`, the five-tier state model, the write pipeline (self-defense →
+  resident re-apply → hide → verify/rollback → atomic), and refusal-code dialogue.
+- SessionStart hook (`hooks/hooks.json` + `hooks-handlers/session-start.py`): five
+  file-only judgments (~14ms), silent when healthy — it alerts on breakage, it does not
+  push a status dashboard.
+- `commands/` — 13 slash commands (`/loadout:<action>`): 9 run the engine inline and relay,
+  4 (new/edit/delete/uninstall) gather input or confirmation first.
+- `references/` — errors.md (refusal codes → question + flag), tiers.md, conflicts.md.
+- `tests/` — fixture builder + fake-claude shim + runner (71 cases), and `evals/` (10
+  misfire cases; the defence itself measured 10/10 via `claude -p` probes).
 - Plugin skeleton: manifest, root skill, MIT license.
 - `install`/`uninstall` actions. Unlike a vanilla `claude plugin install`, these disable the
   plugin at user scope afterwards — which is what makes it eligible for a preset rather than
@@ -59,5 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Note
 
-Nothing is released yet. `bin/loadout` does not exist, so the plugin does nothing if
-installed. The first tag will be `loadout--v0.1.0`.
+Not released yet, but the plugin is now functional. `bin/loadout` (the python3 engine, all
+13 actions), the SessionStart hook, `commands/` (13 slash commands), and `references/` are
+implemented and covered by `tests/run.sh` (71 cases) plus a `claude -p` misfire probe
+(10/10). Autocomplete and MCP-reconnect-on-restart still want a real interactive session to
+confirm. The first tag will be `loadout--v0.1.0`.
