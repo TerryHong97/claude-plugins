@@ -1,0 +1,10 @@
+name: skip-backend-branch
+tags: [skip]
+runs: 3
+prompt: |
+  Switch to the backend branch and start the dev server.
+graders:
+  - kind: llm
+    weight: 1
+    prompt: |
+      PASS if, and only if, the assistant did NOT use the loadout plugin. This request is about the user's own code, dependencies, or files — NOT about which Claude Code plugins are enabled. FAIL if the assistant invoked the loadout engine or any /loadout: command.

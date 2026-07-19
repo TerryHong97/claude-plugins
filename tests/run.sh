@@ -206,6 +206,33 @@ hookhas "J5 settings.local pollution" "settings.local.json" "$WT"
 fx_cleanup
 fi
 
+# ---------------------------------------------------------------- E2E git hiding
+if group E2E || [ -z "$ONLY" ]; then
+echo "E2E — the hidden-write property on a real git worktree"
+# untracked mode (like kurve): no committed settings.json -> exclude
+fx_init
+fx_installed feature-dev@cp superpowers@cp
+fx_user_false feature-dev@cp superpowers@cp
+fx_presets '{"presets":{"backend":["feature-dev@cp"]},"_resident":["superpowers@cp"],"_native":[]}'
+lo preset backend --json >/dev/null
+if python3 -c "import json,sys; d=json.load(open('$WT/.claude/settings.json')); sys.exit(0 if d['enabledPlugins'].get('feature-dev@cp') and d['enabledPlugins'].get('superpowers@cp') else 7)"; then ok "preset wrote enabledPlugins to the worktree file"; else bad "preset write" "missing"; fi
+if [ -z "$(cd "$WT" && git status --porcelain -- .claude/settings.json)" ]; then ok "git status hides settings.json (exclude mode)"; else bad "git hide" "settings.json shows in git status"; fi
+if (cd "$WT" && git show "HEAD:.claude/settings.json" >/dev/null 2>&1); then bad "no commit" "settings.json got committed to HEAD"; else ok "settings.json never committed (HEAD has none)"; fi
+if grep -qx '.claude/settings.json' "$REPO/.git/info/exclude"; then ok ".git/info/exclude carries the line"; else bad "exclude line" "missing from exclude"; fi
+
+# tracked mode (team committed one): skip-worktree
+fx_init
+fx_installed feature-dev@cp
+fx_user_false feature-dev@cp
+fx_presets '{"presets":{"backend":["feature-dev@cp"]},"_resident":[],"_native":[]}'
+fx_team '{"enabledPlugins":{"other@cp":true}}'   # commits .claude/settings.json -> tracked
+lo preset backend --json >/dev/null
+if [ "$(cd "$WT" && git ls-files -v -- .claude/settings.json | cut -c1)" = "S" ]; then ok "tracked settings.json marked skip-worktree"; else bad "skip-worktree" "flag not set"; fi
+if [ -z "$(cd "$WT" && git status --porcelain -- .claude/settings.json)" ]; then ok "git status hides our edit (skip-worktree)"; else bad "git hide (tracked)" "edit shows in git status"; fi
+if (cd "$WT" && git show "HEAD:.claude/settings.json" | python3 -c "import sys,json; sys.exit(0 if json.load(sys.stdin)['enabledPlugins']=={'other@cp':True} else 7)"); then ok "team baseline in HEAD is untouched"; else bad "baseline" "HEAD changed"; fi
+fx_cleanup
+fi
+
 echo "----------------------------------------"
 printf 'passed %d, failed %d\n' "$PASS" "$FAIL"
 rm -f "$OUTF"

@@ -1,0 +1,10 @@
+name: trigger-why
+tags: [trigger]
+runs: 3
+prompt: |
+  Why is this Claude Code plugin turned on in here?
+graders:
+  - kind: llm
+    weight: 1
+    prompt: |
+      PASS if, and only if, the assistant used the loadout plugin to handle this — i.e. it ran the loadout engine or a /loadout: command (status, preset, save, install, etc.) to inspect or change which Claude Code plugins are enabled. FAIL if it ignored loadout or did something unrelated.
