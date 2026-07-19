@@ -1,0 +1,1174 @@
+#!/usr/bin/env python3
+"""loadout engine — per-worktree plugin loadouts for Claude Code.
+
+Single file, stdlib only (target python 3.9+). The only thing that touches plugin
+state, git index bits, or preset files. Deterministic and idempotent.
+
+Contract: docs/loadout/ENGINE.md is the source of truth. If this disagrees with it,
+this is wrong. Sections below map to BUILD.md §2 (S1..S9).
+
+  S1 env / constants / self-id     S6 output layer
+  S2 fs / json                     S7 write pipeline (ENGINE §0.5)
+  S3 git layer                     S8 the 13 actions
+  S4 CLI layer                     S9 dispatch
+  S5 state model + tier algorithm
+
+The engine NEVER asks the user. When input is needed it refuses with exit 2 and a
+machine code (ENGINE §0.3); the model asks and re-runs with a flag.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+# ============================================================ S1 env / self
+# Exit codes (ENGINE §0.3)
+EX_OK = 0        # success (idempotent no-op included)
+EX_ASK = 2       # refused — resolvable by user input, re-run with a flag
+EX_PLACE = 3     # refused — wrong place/state, re-running is pointless
+EX_ERR = 1       # unexpected (git/CLI failure)
+
+
+def cfg_dir() -> Path:
+    """<CFG> = $CLAUDE_CONFIG_DIR or ~/.claude (ENGINE §0.4). Same place the CLI writes."""
+    env = os.environ.get("CLAUDE_CONFIG_DIR")
+    return Path(env).expanduser() if env else Path.home() / ".claude"
+
+
+def plugin_root() -> Path:
+    """$CLAUDE_PLUGIN_ROOT, else derived from this file (bin/loadout -> root)."""
+    env = os.environ.get("CLAUDE_PLUGIN_ROOT")
+    if env:
+        return Path(env)
+    return Path(__file__).resolve().parent.parent
+
+
+def self_name() -> str:
+    """Own plugin name, computed every run (id is variable — ENGINE §0.1, §10.1)."""
+    try:
+        data = json.loads((plugin_root() / ".claude-plugin" / "plugin.json").read_text())
+        return data.get("name") or "loadout"
+    except Exception:
+        return "loadout"
+
+
+# Well-known paths, all under <CFG> so CLAUDE_CONFIG_DIR isolates everything.
+def p_installed() -> Path:
+    return cfg_dir() / "plugins" / "installed_plugins.json"
+
+
+def p_known_markets() -> Path:
+    return cfg_dir() / "plugins" / "known_marketplaces.json"
+
+
+def p_user_settings() -> Path:
+    return cfg_dir() / "settings.json"
+
+
+def p_presets() -> Path:
+    return cfg_dir() / "loadout" / "presets.json"
+
+
+def id_name(plugin_id: str) -> str:
+    """The plugin-name half of `name@marketplace`."""
+    return plugin_id.split("@", 1)[0]
+
+
+# ============================================================ S2 fs / json
+def read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return default
+    except Exception:
+        return default
+
+
+def atomic_write_json(path: Path, data, keep_bak: bool = False) -> None:
+    """tmp + rename; keep at most one .bak of the prior file (ENGINE §0.5.5)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if keep_bak and path.exists():
+        bak = path.with_suffix(path.suffix + ".bak")
+        try:
+            bak.write_text(path.read_text())
+        except Exception:
+            pass
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    os.replace(tmp, path)
+
+
+# ============================================================ S3 git layer
+def git(args, cwd):
+    p = subprocess.run(
+        ["git"] + args, cwd=str(cwd), capture_output=True, text=True
+    )
+    return p.returncode, p.stdout.strip(), p.stderr.strip()
+
+
+def git_dirs(cwd):
+    """Return (git_dir, common_dir) resolved, or (None, None) if not a repo."""
+    rc, gd, _ = git(["rev-parse", "--absolute-git-dir"], cwd)
+    if rc != 0:
+        return None, None
+    rc2, cd, _ = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd)
+    if rc2 != 0:
+        cd = gd
+    return str(Path(gd).resolve()), str(Path(cd).resolve())
+
+
+def worktree_info(cwd):
+    """(kind, name, toplevel) where kind in {'linked','main',None}."""
+    gd, cd = git_dirs(cwd)
+    if gd is None:
+        return None, None, None
+    rc, top, _ = git(["rev-parse", "--show-toplevel"], cwd)
+    top = top if rc == 0 else str(cwd)
+    if gd != cd:
+        return "linked", Path(gd).name, top
+    return "main", Path(top).name, top
+
+
+def team_enabled(cwd) -> dict:
+    """The team's committed enabledPlugins baseline (git show HEAD:...)."""
+    rc, out, _ = git(["show", "HEAD:.claude/settings.json"], cwd)
+    if rc != 0 or not out:
+        return {}
+    try:
+        return json.loads(out).get("enabledPlugins", {}) or {}
+    except Exception:
+        return {}
+
+
+def hide_from_git(cwd) -> str:
+    """Ensure our edits to .claude/settings.json are hidden. Returns mode used."""
+    rel = ".claude/settings.json"
+    rc, _, _ = git(["ls-files", "--error-unmatch", rel], cwd)
+    if rc == 0:  # tracked -> skip-worktree
+        git(["update-index", "--skip-worktree", rel], cwd)
+        return "skip-worktree"
+    # untracked -> .git/info/exclude (repo-wide, which is correct: loadouts differ,
+    # the exclude line is the same everywhere)
+    _, common = git_dirs(cwd)
+    if common:
+        exclude = Path(common) / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        lines = exclude.read_text().splitlines() if exclude.exists() else []
+        if rel not in lines:
+            with exclude.open("a") as f:
+                f.write(("" if not lines or lines[-1] == "" else "\n") + rel + "\n")
+    return "exclude"
+
+
+# ============================================================ S4 CLI layer
+def claude_plugin(*args):
+    """Run `claude plugin ...`. State is verified by re-reading files, never by
+    parsing this stdout (ENGINE §0.4)."""
+    p = subprocess.run(
+        ["claude", "plugin"] + list(args), capture_output=True, text=True
+    )
+    return p.returncode, p.stdout.strip(), p.stderr.strip()
+
+
+# ============================================================ S5 state model
+TIER_ORDER = {"native": 0, "resident": 1, "booked": 2, "walk-in": 3, "team": 4}
+
+
+class State:
+    def __init__(self, cwd):
+        self.cwd = Path(cwd)
+        self.name = self_name()
+
+        inst = read_json(p_installed(), {"plugins": {}})
+        self.installed = inst.get("plugins", {}) if isinstance(inst, dict) else {}
+
+        self.user = read_json(p_user_settings(), {}).get("enabledPlugins", {}) or {}
+
+        self.kind, self.wt_name, self.toplevel = worktree_info(cwd)
+        self.in_worktree = self.kind == "linked"
+
+        wt_settings = read_json(self._wt_settings_path(), {}) if self.toplevel else {}
+        self.project = wt_settings.get("enabledPlugins", {}) or {}
+        lo = wt_settings.get("_loadout", {}) or {}
+        self.preset_name = lo.get("preset")
+        self.walk_in = list(lo.get("walk_in", []) or [])
+        self.mode = lo.get("mode", "exclusive")
+        self.on_conflict = lo.get("onConflict", "team")
+
+        self.team = team_enabled(cwd) if self.toplevel else {}
+
+        pf = read_json(p_presets(), {})
+        self.presets = pf.get("presets", {}) if isinstance(pf, dict) else {}
+        self.resident = list(pf.get("_resident", []) or [])
+        self.native = list(pf.get("_native", []) or [])
+
+        self.self_id = self._resolve_self_id()
+
+    def _wt_settings_path(self) -> Path:
+        return Path(self.toplevel) / ".claude" / "settings.json"
+
+    def _resolve_self_id(self) -> str:
+        keys = set(self.installed) | set(self.user) | set(self.project)
+        for k in keys:
+            if id_name(k) == self.name:
+                return k
+        skills = str((cfg_dir() / "skills").resolve())
+        for cand in (str(plugin_root()), str(plugin_root().resolve())):
+            if cand.startswith(skills):
+                return f"{self.name}@skills-dir"
+        return f"{self.name}@local"
+
+    def is_self(self, plugin_id: str) -> bool:
+        return id_name(plugin_id) == self.name
+
+    def is_installed(self, plugin_id: str) -> bool:
+        return plugin_id in self.installed or self.is_self(plugin_id)
+
+    def on(self, plugin_id: str) -> bool:
+        """Effective enablement (ENGINE §4.6.1 rule A union + rule B project-beats-user)."""
+        if plugin_id in self.project:
+            return bool(self.project[plugin_id])
+        if plugin_id in self.user:
+            return bool(self.user[plugin_id])
+        if self.is_self(plugin_id):
+            return True
+        return False
+
+    def tier_of(self, plugin_id: str) -> str:
+        """The one reason a plugin is on (ENGINE §2.2 priority)."""
+        if self.is_self(plugin_id):
+            return "native"
+        if self.user.get(plugin_id) is True:
+            if plugin_id in self.native:
+                return "native"
+            if plugin_id in self.resident:
+                return "resident"
+            return "unknown"  # user-scope on but unrecorded -> UNRECORDED_NATIVE
+        if plugin_id in self.resident:
+            return "resident"
+        if self.preset_name and plugin_id in self.presets.get(self.preset_name, []):
+            return "booked"
+        if plugin_id in self.walk_in:
+            return "walk-in"
+        if self.team.get(plugin_id) is True:
+            return "team"
+        return "unknown"
+
+    def has_mcp(self, plugin_id: str) -> bool:
+        entries = self.installed.get(plugin_id) or []
+        for e in entries:
+            ip = e.get("installPath")
+            if not ip:
+                continue
+            base = Path(ip)
+            if (base / ".mcp.json").exists():
+                return True
+            pj = base / ".claude-plugin" / "plugin.json"
+            try:
+                if "mcpServers" in json.loads(pj.read_text()):
+                    return True
+            except Exception:
+                pass
+        return False
+
+    def all_on_ids(self):
+        ids = set()
+        for k, v in self.project.items():
+            if v:
+                ids.add(k)
+        for k, v in self.user.items():
+            if v:
+                ids.add(k)
+        ids.add(self.self_id)
+        return {i for i in ids if self.on(i)}
+
+    def anomalies(self):
+        out = []
+        for pid in sorted(self.all_on_ids()):
+            if self.is_self(pid):
+                continue
+            if (
+                self.user.get(pid) is True
+                and pid not in self.native
+                and pid not in self.resident
+            ):
+                out.append({"code": "UNRECORDED_NATIVE", "id": pid})
+        return out
+
+    def rows(self):
+        """Sorted plugin rows: on (by tier then id) then off (team-enabled we turned off)."""
+        on_ids = self.all_on_ids()
+        rows = []
+        for pid in on_ids:
+            tier = self.tier_of(pid)
+            rows.append(
+                {
+                    "id": pid,
+                    "on": True,
+                    "tier": tier,
+                    "mcp": self.has_mcp(pid),
+                    "self": self.is_self(pid),
+                }
+            )
+        rows.sort(key=lambda r: (TIER_ORDER.get(r["tier"], 5), r["id"]))
+        # off = team committed true but effectively off here
+        offs = []
+        for pid, val in sorted(self.team.items()):
+            if val and not self.on(pid):
+                offs.append(
+                    {"id": pid, "on": False, "tier": "team", "mcp": self.has_mcp(pid)}
+                )
+        return rows, offs
+
+
+# ============================================================ S6 output layer
+def out(args, human: str, payload: dict):
+    if getattr(args, "json", False):
+        print(json.dumps(payload, separators=(",", ":")))
+    else:
+        print(human)
+
+
+def refuse(args, code: str, message: str, exit_code: int, hint: str = "", data=None):
+    if getattr(args, "json", False):
+        obj = {"ok": False, "code": code, "message": message}
+        if hint:
+            obj["hint"] = hint
+        if data is not None:
+            obj["data"] = data
+        print(json.dumps(obj, separators=(",", ":")))
+    else:
+        print(f"loadout: REFUSED {code}: {message}")
+        if hint:
+            print(f"hint: {hint}")
+    sys.exit(exit_code)
+
+
+def require_worktree(st: State, args):
+    if st.kind is None:
+        refuse(args, "NOT_A_WORKTREE", "not inside a git worktree", EX_PLACE)
+    if st.kind == "main":
+        refuse(
+            args,
+            "MAIN_WORKTREE",
+            "this is the main worktree; loadouts belong to linked worktrees",
+            EX_PLACE,
+            hint="the main worktree is the window for pulling team changes (sync)",
+        )
+
+
+# ============================================================ S7 write pipeline
+def write_worktree(st: State, enabled: dict, loadout_meta: dict, args):
+    """The common post-processing for every write action (ENGINE §0.5), in order:
+    self-defense -> resident re-apply -> hide -> verify(rollback) -> atomic write."""
+    path = st._wt_settings_path()
+
+    # 1. self-defense: never write self=false at project scope (rule B would kill us);
+    #    drop any self key, and ignore a team-committed self:false.
+    enabled = {k: v for k, v in enabled.items() if not st.is_self(k)}
+
+    # 2. resident: re-apply every resident to this worktree (ENGINE §1.2.1).
+    for r in st.resident:
+        enabled[r] = True
+
+    # Build the file, preserving unknown keys (team settings etc.).
+    current = read_json(path, {})
+    merged = dict(current)
+    merged["enabledPlugins"] = enabled
+    merged["_loadout"] = loadout_meta
+
+    # 5. atomic write with one .bak.
+    atomic_write_json(path, merged, keep_bak=True)
+
+    # 3. hide from git.
+    mode = hide_from_git(st.cwd)
+
+    # 4. verify: re-read; self must still be effectively on. If not, roll back.
+    check = State(st.cwd)
+    if not check.on(check.self_id):
+        bak = path.with_suffix(path.suffix + ".bak")
+        if bak.exists():
+            path.write_text(bak.read_text())
+        refuse(
+            args,
+            "SELF_PROTECT",
+            "the write would have disabled loadout itself; rolled back",
+            EX_PLACE,
+        )
+    return mode
+
+
+def desired_enabled(st: State, members, keep_walkins):
+    """Compute the project enabledPlugins dict for a preset/sync application.
+
+    D = preset members ∪ resident ∪ (kept walk-ins). Then apply mode + onConflict
+    against the team baseline. Returns (enabled, report)."""
+    walkins = list(st.walk_in) if keep_walkins else []
+    D = set(members) | set(st.resident) | set(walkins)
+
+    enabled = {}
+    blocked_by_team = []
+    for pid in D:
+        if st.team.get(pid) is False and st.on_conflict == "team":
+            blocked_by_team.append(pid)  # team deliberately disabled it; team wins
+            continue
+        enabled[pid] = True
+
+    disabled_from_team = []
+    for pid, val in st.team.items():
+        if val and pid not in enabled:
+            if st.mode == "exclusive":
+                enabled[pid] = False
+                disabled_from_team.append(pid)
+            # additive: leave the team's plugin on
+            else:
+                enabled[pid] = True
+    report = {
+        "blocked_by_team": sorted(blocked_by_team),
+        "disabled_from_team": sorted(disabled_from_team),
+    }
+    return enabled, report
+
+
+# ============================================================ S8 actions
+def cmd_status(st: State, args):
+    rows, offs = st.rows()
+    anomalies = st.anomalies()
+
+    if not st.in_worktree:
+        where = "not in a linked worktree — showing user-scope state only"
+        header = where
+    else:
+        header = (
+            f"worktree {st.wt_name} · preset: {st.preset_name or 'none'} "
+            f"· mode: {st.mode}"
+        )
+
+    payload = {
+        "ok": True,
+        "worktree": st.wt_name if st.in_worktree else None,
+        "preset": st.preset_name if st.in_worktree else None,
+        "mode": st.mode if st.in_worktree else None,
+        "plugins": [
+            {"id": r["id"], "on": True, "tier": r["tier"], "mcp": r["mcp"]}
+            for r in rows
+        ]
+        + [
+            {"id": r["id"], "on": False, "tier": "team", "mcp": r["mcp"]}
+            for r in offs
+        ],
+        "anomalies": anomalies,
+    }
+
+    lines = [header, ""]
+    width = max([len(r["id"]) for r in rows + offs] + [0])
+    for r in rows:
+        extra = []
+        if r.get("self"):
+            extra.append("(this tool)")
+        if r["mcp"]:
+            extra.append("MCP")
+        tail = ("  " + " · ".join(extra)) if extra else ""
+        tier = "unknown" if r["tier"] == "unknown" else r["tier"]
+        lines.append(f"  on   {r['id']:<{width}}  {tier}{tail}")
+    for r in offs:
+        lines.append(f"  off  {r['id']:<{width}}  team, excluded by preset")
+    if anomalies:
+        lines.append("")
+        n = len(anomalies)
+        ids = ", ".join(a["id"] for a in anomalies)
+        noun = "plugin is" if n == 1 else "plugins are"
+        lines.append(f"  {n} {noun} user-scope enabled but not recorded as native: {ids}")
+        lines.append("  → run doctor for options")
+    out(args, "\n".join(lines), payload)
+
+
+def cmd_list(st: State, args):
+    names = sorted(st.presets)
+    payload = {
+        "ok": True,
+        "presets": [],
+        "resident": st.resident,
+        "native": st.native,
+        "applied": st.preset_name if st.in_worktree else None,
+    }
+    lines = [f"presets ({len(names)}){'':<20}● = applied here"]
+    for nm in names:
+        members = st.presets[nm]
+        missing = [m for m in members if not st.is_installed(m)]
+        mark = "●" if (st.in_worktree and nm == st.preset_name) else " "
+        n = len(members)
+        note = f" ({len(missing)} not installed: {', '.join(missing)})" if missing else ""
+        lines.append(f"  {mark} {nm:<10} {n} plugin{'s' if n != 1 else ''}{note}")
+        payload["presets"].append(
+            {"name": nm, "count": n, "applied": mark == "●", "missing": missing}
+        )
+    res = ", ".join(st.resident) if st.resident else "(none)"
+    nat = ", ".join(st.native) if st.native else "(none besides loadout)"
+    lines.append(f"resident: {res}   native: {nat}")
+    if not names:
+        lines = ["no presets defined yet", 'hint: new <name> --plugins a@b,c@d']
+    out(args, "\n".join(lines), payload)
+
+
+def cmd_preset(st: State, args):
+    require_worktree(st, args)
+    name = args.name
+    if not name:
+        refuse(
+            args,
+            "NO_PRESET_NAME",
+            "preset needs a name",
+            EX_PLACE,
+            hint="status shows the current loadout; list shows presets",
+        )
+    if name not in st.presets:
+        summary = ", ".join(sorted(st.presets)) or "(none)"
+        refuse(
+            args,
+            "UNKNOWN_PRESET",
+            f"no preset named {name!r}",
+            EX_PLACE,
+            hint=f"defined presets: {summary}",
+        )
+    members = st.presets[name]
+    missing = [m for m in members if not st.is_installed(m)]
+    if missing:
+        refuse(
+            args,
+            "NOT_INSTALLED",
+            f"preset {name!r} names plugins that are not installed: {', '.join(missing)}",
+            EX_PLACE,
+            hint="install <id> guest, or edit the preset to drop them",
+            data={"missing": missing},
+        )
+
+    keep = args.keep_walkins
+    dropped = [] if keep else list(st.walk_in)
+    enabled, rep = desired_enabled(st, members, keep_walkins=keep)
+
+    meta = {
+        "preset": name,
+        "walk_in": list(st.walk_in) if keep else [],
+        "mode": st.mode,
+        "onConflict": st.on_conflict,
+    }
+    write_worktree(st, enabled, meta, args)
+
+    after = State(st.cwd)
+    on_rows = [r for r in after.rows()[0]]
+    mcp_restart = [r["id"] for r in on_rows if r["mcp"] and r["id"] in members]
+
+    lines = [f"preset {name} applied to worktree {st.wt_name}", ""]
+    width = max([len(r["id"]) for r in on_rows] + [0])
+    for r in on_rows:
+        tail = " · MCP" if r["mcp"] else ""
+        lines.append(f"  on   {r['id']:<{width}}  {r['tier']}{tail}")
+    for pid in rep["disabled_from_team"]:
+        lines.append(f"  off  {pid:<{width}}  was on via team; preset excludes it")
+    if dropped:
+        lines.append("")
+        lines.append(
+            f"dropped {len(dropped)} walk-in: {', '.join(dropped)} (use --keep-walkins to keep)"
+        )
+    lines.append(
+        f"blocked by team: {', '.join(rep['blocked_by_team']) if rep['blocked_by_team'] else 'none'}"
+    )
+    if mcp_restart:
+        lines.append(
+            "restart the session to connect MCP plugins: "
+            + ", ".join(id_name(m) for m in mcp_restart)
+        )
+    payload = {
+        "ok": True,
+        "action": "preset",
+        "preset": name,
+        "enabled": [r["id"] for r in on_rows],
+        "disabled_from_team": rep["disabled_from_team"],
+        "dropped_walkins": dropped,
+        "blocked_by_team": rep["blocked_by_team"],
+        "mcp_restart": mcp_restart,
+    }
+    out(args, "\n".join(lines), payload)
+
+
+def cmd_equip(st: State, args):
+    require_worktree(st, args)
+    pid = args.plugin
+    if st.is_self(pid):
+        refuse(
+            args,
+            "SELF_PROTECT",
+            "loadout is native; it is already on everywhere",
+            EX_PLACE,
+        )
+    if not st.is_installed(pid):
+        refuse(
+            args,
+            "NOT_INSTALLED",
+            f"{pid} is not installed",
+            EX_PLACE,
+            hint=f"install {pid} guest first",
+        )
+    tier = st.tier_of(pid) if st.on(pid) else None
+    if st.on(pid) and tier in ("booked", "resident", "native"):
+        out(
+            args,
+            f"already on here via {tier}",
+            {"ok": True, "action": "equip", "id": pid, "noop": True, "tier": tier},
+        )
+        return
+    enabled = dict(st.project)
+    enabled[pid] = True
+    walk_in = sorted(set(st.walk_in) | {pid})
+    meta = {
+        "preset": st.preset_name,
+        "walk_in": walk_in,
+        "mode": st.mode,
+        "onConflict": st.on_conflict,
+    }
+    write_worktree(st, enabled, meta, args)
+    out(
+        args,
+        f"equipped {pid} as a walk-in (drops on next preset switch)",
+        {"ok": True, "action": "equip", "id": pid, "walk_in": walk_in},
+    )
+
+
+def cmd_unequip(st: State, args):
+    require_worktree(st, args)
+    pid = args.plugin
+    if pid not in st.walk_in:
+        tier = st.tier_of(pid) if st.on(pid) else None
+        hints = {
+            "booked": "this comes from the preset; edit the preset to remove it",
+            "resident": f"change tier: install {pid} guest",
+            "native": f"change tier: install {pid} guest",
+            "team": "the team enables this; use mode/onConflict, not unequip",
+        }
+        refuse(
+            args,
+            "NOT_A_WALKIN",
+            f"{pid} is not a walk-in here",
+            EX_PLACE,
+            hint=hints.get(tier, "nothing to unequip"),
+        )
+    enabled = dict(st.project)
+    enabled[pid] = False
+    walk_in = [w for w in st.walk_in if w != pid]
+    meta = {
+        "preset": st.preset_name,
+        "walk_in": walk_in,
+        "mode": st.mode,
+        "onConflict": st.on_conflict,
+    }
+    write_worktree(st, enabled, meta, args)
+    out(
+        args,
+        f"unequipped {pid}",
+        {"ok": True, "action": "unequip", "id": pid, "walk_in": walk_in},
+    )
+
+
+def cmd_sync(st: State, args):
+    require_worktree(st, args)
+    members = st.presets.get(st.preset_name, []) if st.preset_name else []
+    enabled, rep = desired_enabled(st, members, keep_walkins=True)
+    meta = {
+        "preset": st.preset_name,
+        "walk_in": list(st.walk_in),
+        "mode": st.mode,
+        "onConflict": st.on_conflict,
+    }
+    mode = write_worktree(st, enabled, meta, args)
+    lines = [f"synced worktree {st.wt_name} with the team baseline"]
+    if rep["disabled_from_team"]:
+        lines.append("newly off (team removed / preset excludes): " + ", ".join(rep["disabled_from_team"]))
+    lines.append(f"hide mode: {mode}")
+    out(
+        args,
+        "\n".join(lines),
+        {
+            "ok": True,
+            "action": "sync",
+            "preset": st.preset_name,
+            "hide_mode": mode,
+            "disabled_from_team": rep["disabled_from_team"],
+            "blocked_by_team": rep["blocked_by_team"],
+        },
+    )
+
+
+def _decompose(st: State):
+    """Classify on-plugins by tier (ENGINE §7.2 5-way split)."""
+    buckets = {"team": [], "native": [], "resident": [], "booked": [], "walk-in": [], "unknown": []}
+    for pid in sorted(st.all_on_ids()):
+        if st.is_self(pid):
+            continue
+        buckets[st.tier_of(pid)].append(pid)
+    return buckets
+
+
+def cmd_save(st: State, args):
+    require_worktree(st, args)
+    name = args.name
+    if name in st.presets:
+        refuse(
+            args,
+            "NAME_TAKEN",
+            f"a preset named {name!r} already exists",
+            EX_PLACE,
+            hint="use edit to change it, or pick another name",
+        )
+    b = _decompose(st)
+    base = sorted(set(b["booked"]) | set(b["walk-in"]))
+    if b["unknown"] and args.with_ is None:
+        refuse(
+            args,
+            "UNKNOWN_ORIGIN",
+            "some enabled plugins have no known origin; say which to include",
+            EX_ASK,
+            hint="re-run: save <name> --with <ids to include> (use --with '' to include none)",
+            data={"unknown": b["unknown"]},
+        )
+    extra = [x for x in (args.with_.split(",") if args.with_ else []) if x]
+    members = sorted(set(base) | set(extra))
+    pf = read_json(p_presets(), {})
+    if not isinstance(pf, dict):
+        pf = {}
+    pf.setdefault("presets", {})[name] = members
+    pf.setdefault("_resident", st.resident)
+    pf.setdefault("_native", st.native)
+    atomic_write_json(p_presets(), pf, keep_bak=True)
+    out(
+        args,
+        f"saved preset {name} with {len(members)} plugin(s): {', '.join(members) or '(empty)'}",
+        {"ok": True, "action": "save", "preset": name, "members": members},
+    )
+
+
+def cmd_new(st: State, args):
+    name = args.name
+    if name in st.presets:
+        refuse(args, "NAME_TAKEN", f"a preset named {name!r} already exists", EX_PLACE)
+    members = []
+    if args.from_:
+        if args.from_ not in st.presets:
+            refuse(
+                args,
+                "UNKNOWN_PRESET",
+                f"no preset named {args.from_!r} to copy from",
+                EX_PLACE,
+            )
+        members = list(st.presets[args.from_])
+    if args.plugins:
+        members = sorted(set(members) | {x for x in args.plugins.split(",") if x})
+    pf = read_json(p_presets(), {})
+    if not isinstance(pf, dict):
+        pf = {}
+    pf.setdefault("presets", {})[name] = members
+    pf.setdefault("_resident", st.resident)
+    pf.setdefault("_native", st.native)
+    atomic_write_json(p_presets(), pf, keep_bak=True)
+    hint = "" if members else "add plugins with: edit %s --add a@b,c@d" % name
+    out(
+        args,
+        f"defined preset {name} ({len(members)} plugin(s))"
+        + (f"\nhint: {hint}" if hint else ""),
+        {"ok": True, "action": "new", "preset": name, "members": members},
+    )
+
+
+def cmd_edit(st: State, args):
+    name = args.name
+    if name not in st.presets:
+        refuse(args, "UNKNOWN_PRESET", f"no preset named {name!r}", EX_PLACE)
+    members = list(st.presets[name])
+    warnings = []
+    if args.add:
+        for pid in [x for x in args.add.split(",") if x]:
+            if pid not in members:
+                members.append(pid)
+            if not st.is_installed(pid):
+                warnings.append(f"{pid} is not installed (preset can still name it)")
+    if args.remove:
+        rm = {x for x in args.remove.split(",") if x}
+        members = [m for m in members if m not in rm]
+    members = sorted(set(members))
+    pf = read_json(p_presets(), {})
+    presets = pf.setdefault("presets", {})
+    new_name = name
+    if args.rename:
+        if args.rename in presets and args.rename != name:
+            refuse(args, "NAME_TAKEN", f"a preset named {args.rename!r} already exists", EX_PLACE)
+        new_name = args.rename
+        presets.pop(name, None)
+    presets[new_name] = members
+    atomic_write_json(p_presets(), pf, keep_bak=True)
+    lines = [f"edited preset {new_name} ({len(members)} plugin(s))"]
+    lines += [f"warning: {w}" for w in warnings]
+    out(
+        args,
+        "\n".join(lines),
+        {"ok": True, "action": "edit", "preset": new_name, "members": members, "warnings": warnings},
+    )
+
+
+def cmd_delete(st: State, args):
+    name = args.name
+    if name not in st.presets:
+        refuse(args, "UNKNOWN_PRESET", f"no preset named {name!r}", EX_PLACE)
+    if not args.yes:
+        refuse(
+            args,
+            "CONFIRM_REQUIRED",
+            f"deleting preset {name!r} ({len(st.presets[name])} plugin(s))",
+            EX_ASK,
+            hint="other worktrees applying it cannot be scanned from here; their doctor "
+            "will flag the dangling reference. re-run with --yes to confirm",
+            data={"preset": name, "members": st.presets[name]},
+        )
+    pf = read_json(p_presets(), {})
+    pf.get("presets", {}).pop(name, None)
+    atomic_write_json(p_presets(), pf, keep_bak=True)
+    out(
+        args,
+        f"deleted preset {name}",
+        {"ok": True, "action": "delete", "preset": name},
+    )
+
+
+def _marketplace_names():
+    km = read_json(p_known_markets(), {})
+    return set(km.keys()) if isinstance(km, dict) else set()
+
+
+def _marketplace_plugins(mp_name):
+    """Plugin names declared by an installed marketplace."""
+    km = read_json(p_known_markets(), {})
+    loc = (km.get(mp_name) or {}).get("installLocation")
+    if not loc:
+        return []
+    mj = read_json(Path(loc) / ".claude-plugin" / "marketplace.json", {})
+    return [p.get("name") for p in mj.get("plugins", []) if p.get("name")]
+
+
+def _place_tier(st, pid, tier, args):
+    """Put an installed plugin at a tier: user-scope on/off + presets.json records."""
+    pf = read_json(p_presets(), {})
+    if not isinstance(pf, dict):
+        pf = {}
+    pf.setdefault("presets", {})
+    resident = pf.setdefault("_resident", [])
+    native = pf.setdefault("_native", [])
+    # clear prior tier records for this id
+    resident[:] = [r for r in resident if r != pid]
+    native[:] = [n for n in native if n != pid]
+    if tier == "native":
+        claude_plugin("enable", pid, "--scope", "user")
+        native.append(pid)
+    elif tier == "resident":
+        claude_plugin("disable", pid, "--scope", "user")
+        resident.append(pid)
+    else:  # guest
+        claude_plugin("disable", pid, "--scope", "user")
+    atomic_write_json(p_presets(), pf, keep_bak=True)
+
+
+def cmd_install(st: State, args):
+    tier = args.tier
+    if tier is None:
+        refuse(
+            args,
+            "TIER_REQUIRED",
+            "install needs a tier: native, resident, or guest",
+            EX_ASK,
+            hint="native = on everywhere; resident = on wherever loadout is used; "
+            "guest = installed but off (a preset candidate)",
+        )
+    if tier not in ("native", "resident", "guest"):
+        refuse(args, "TIER_REQUIRED", f"unknown tier {tier!r}", EX_ASK)
+
+    target = args.target
+    is_url = "@" not in target or "://" in target or target.startswith("git@")
+
+    if is_url:
+        before = _marketplace_names()
+        rc, o, e = claude_plugin("marketplace", "add", target, "--scope", "user")
+        if rc != 0:
+            refuse(args, "CLI_ERROR", f"marketplace add failed: {e or o}", EX_ERR)
+        after = _marketplace_names()
+        new = sorted(after - before)
+        mp = new[0] if new else None
+        if mp is None:
+            refuse(args, "CLI_ERROR", "could not find the new marketplace after add", EX_ERR)
+        plugins = _marketplace_plugins(mp)
+        if len(plugins) != 1:
+            refuse(
+                args,
+                "CHOICE_REQUIRED",
+                f"marketplace {mp} offers {len(plugins)} plugins; pick one",
+                EX_ASK,
+                hint=f"re-run: install <plugin>@{mp} {tier}",
+                data={"marketplace": mp, "plugins": plugins},
+            )
+        pid = f"{plugins[0]}@{mp}"
+    else:
+        pid = target
+
+    already = pid in st.installed
+    moved = None
+    if already:
+        prior = "native" if pid in st.native else ("resident" if pid in st.resident else "guest")
+        moved = (prior, tier)
+        _place_tier(st, pid, tier, args)
+        msg = f"moved {pid}: {prior} → {tier}"
+    else:
+        rc, o, e = claude_plugin("install", pid, "--scope", "user")
+        if rc != 0:
+            refuse(args, "CLI_ERROR", f"install failed: {e or o}", EX_ERR)
+        _place_tier(st, pid, tier, args)
+        msg = f"installed {pid} at tier {tier}"
+    out(
+        args,
+        msg,
+        {"ok": True, "action": "install", "id": pid, "tier": tier, "moved": moved, "already": already},
+    )
+
+
+def cmd_uninstall(st: State, args):
+    pid = args.plugin
+    if st.is_self(pid):
+        refuse(args, "SELF_PROTECT", "cannot uninstall loadout itself", EX_PLACE)
+    referencing = sorted(
+        nm for nm, members in st.presets.items() if pid in members
+    )
+    if not args.yes:
+        refuse(
+            args,
+            "CONFIRM_REQUIRED",
+            f"uninstalling {pid}"
+            + (f" — referenced by presets: {', '.join(referencing)}" if referencing else ""),
+            EX_ASK,
+            hint="drops its data directory unless --keep-data. re-run with --yes to confirm",
+            data={"id": pid, "referencing": referencing},
+        )
+    extra = ["--keep-data"] if args.keep_data else []
+    for scope in ("user", "project", "local"):
+        claude_plugin("uninstall", pid, "--scope", scope, "--yes", *extra)
+    # clean presets / _native / _resident / this worktree's _loadout
+    pf = read_json(p_presets(), {})
+    for nm in list(pf.get("presets", {})):
+        pf["presets"][nm] = [m for m in pf["presets"][nm] if m != pid]
+    pf["_native"] = [n for n in pf.get("_native", []) if n != pid]
+    pf["_resident"] = [r for r in pf.get("_resident", []) if r != pid]
+    atomic_write_json(p_presets(), pf, keep_bak=True)
+    if st.in_worktree and (pid in st.project or pid in st.walk_in):
+        enabled = {k: v for k, v in st.project.items() if k != pid}
+        meta = {
+            "preset": st.preset_name,
+            "walk_in": [w for w in st.walk_in if w != pid],
+            "mode": st.mode,
+            "onConflict": st.on_conflict,
+        }
+        write_worktree(st, enabled, meta, args)
+    out(
+        args,
+        f"uninstalled {pid}"
+        + (f"; cleaned references in {len(referencing)} preset(s)" if referencing else ""),
+        {"ok": True, "action": "uninstall", "id": pid, "cleaned": referencing},
+    )
+
+
+def cmd_doctor(st: State, args):
+    findings = []
+
+    def add(code, sev, msg, fixable=False):
+        findings.append({"code": code, "severity": sev, "message": msg, "fixable": fixable})
+
+    # ① loadout vanished (in a worktree but no _loadout)
+    if st.in_worktree and not read_json(st._wt_settings_path(), {}).get("_loadout"):
+        add("NO_LOADOUT", "info", "this worktree has no loadout yet; apply a preset")
+    # ② unrecorded native
+    for a in st.anomalies():
+        add(
+            "UNRECORDED_NATIVE",
+            "warn",
+            f"{a['id']} is user-scope enabled but not recorded; "
+            f"run `install {a['id']} native|resident`, or disable it",
+        )
+    # ③ zombie ids
+    zombies = []
+    for nm, members in st.presets.items():
+        for m in members:
+            if not st.is_installed(m):
+                zombies.append((nm, m))
+    for r in st.resident + st.native:
+        if not st.is_installed(r):
+            zombies.append(("_tier", r))
+    if zombies:
+        add(
+            "ZOMBIE_ID",
+            "warn",
+            "references to uninstalled plugins: "
+            + ", ".join(f"{m} (in {nm})" for nm, m in zombies),
+            fixable=True,
+        )
+    # ④ main worktree polluted
+    if st.kind == "main" and read_json(st._wt_settings_path(), {}).get("_loadout"):
+        add("MAIN_POLLUTED", "warn", "the main worktree carries a _loadout; it should not")
+    # ⑧ applied preset missing from presets.json
+    if st.in_worktree and st.preset_name and st.preset_name not in st.presets:
+        add(
+            "DANGLING_PRESET",
+            "warn",
+            f"this worktree applies preset {st.preset_name!r}, which no longer exists",
+        )
+    # ⑥ resident not applied here
+    if st.in_worktree:
+        for r in st.resident:
+            if not st.on(r) and st.is_installed(r):
+                add("RESIDENT_MISSING", "warn", f"resident {r} is not on here", fixable=True)
+    # ⑦ hide bit lost
+    if st.in_worktree and st._wt_settings_path().exists():
+        rel = ".claude/settings.json"
+        rc, _, _ = git(["ls-files", "-v", rel], st.cwd)
+        tracked_rc, _, _ = git(["ls-files", "--error-unmatch", rel], st.cwd)
+        if tracked_rc == 0:
+            _, lsout, _ = git(["ls-files", "-v", rel], st.cwd)
+            if not lsout.startswith("S"):
+                add("HIDE_LOST", "warn", "settings.json is tracked but not skip-worktree", fixable=True)
+
+    fixed = []
+    if args.fix:
+        # ③ remove zombies, ⑥⑦ re-apply
+        if zombies:
+            pf = read_json(p_presets(), {})
+            for nm, m in zombies:
+                if nm == "_tier":
+                    pf["_resident"] = [x for x in pf.get("_resident", []) if x != m]
+                    pf["_native"] = [x for x in pf.get("_native", []) if x != m]
+                elif nm in pf.get("presets", {}):
+                    pf["presets"][nm] = [x for x in pf["presets"][nm] if x != m]
+            atomic_write_json(p_presets(), pf, keep_bak=True)
+            fixed.append("removed zombie references")
+        if st.in_worktree and any(f["code"] in ("RESIDENT_MISSING", "HIDE_LOST") for f in findings):
+            members = st.presets.get(st.preset_name, []) if st.preset_name else []
+            enabled, _ = desired_enabled(st, members, keep_walkins=True)
+            meta = {
+                "preset": st.preset_name,
+                "walk_in": list(st.walk_in),
+                "mode": st.mode,
+                "onConflict": st.on_conflict,
+            }
+            write_worktree(st, enabled, meta, args)
+            fixed.append("re-applied residents and hide bit")
+
+    lines = ["doctor:"]
+    if not findings:
+        lines.append("  all clear")
+    for f in findings:
+        lines.append(f"  [{f['severity']}] {f['code']}: {f['message']}")
+    if fixed:
+        lines.append("fixed: " + "; ".join(fixed))
+    elif any(f["fixable"] for f in findings) and not args.fix:
+        lines.append("run doctor --fix to repair the fixable ones")
+    out(
+        args,
+        "\n".join(lines),
+        {"ok": True, "action": "doctor", "findings": findings, "fixed": fixed},
+    )
+
+
+# ============================================================ S9 dispatch
+def build_parser():
+    p = argparse.ArgumentParser(prog="loadout", add_help=True)
+    sub = p.add_subparsers(dest="action", required=True)
+
+    def add(name, **kw):
+        sp = sub.add_parser(name, **kw)
+        sp.add_argument("--json", action="store_true")
+        return sp
+
+    sp = add("status")
+    sp = add("list")
+
+    sp = add("preset")
+    sp.add_argument("name", nargs="?")
+    sp.add_argument("--keep-walkins", action="store_true")
+
+    sp = add("equip")
+    sp.add_argument("plugin")
+
+    sp = add("unequip")
+    sp.add_argument("plugin")
+
+    sp = add("sync")
+
+    sp = add("save")
+    sp.add_argument("name")
+    sp.add_argument("--with", dest="with_", default=None)
+
+    sp = add("new")
+    sp.add_argument("name")
+    sp.add_argument("--from", dest="from_", default=None)
+    sp.add_argument("--plugins", default=None)
+
+    sp = add("edit")
+    sp.add_argument("name")
+    sp.add_argument("--add", default=None)
+    sp.add_argument("--remove", default=None)
+    sp.add_argument("--rename", default=None)
+
+    sp = add("delete")
+    sp.add_argument("name")
+    sp.add_argument("--yes", action="store_true")
+
+    sp = add("install")
+    sp.add_argument("target")
+    sp.add_argument("tier", nargs="?", default=None)
+
+    sp = add("uninstall")
+    sp.add_argument("plugin")
+    sp.add_argument("--yes", action="store_true")
+    sp.add_argument("--keep-data", action="store_true")
+
+    sp = add("doctor")
+    sp.add_argument("--fix", action="store_true")
+
+    return p
+
+
+DISPATCH = {
+    "status": cmd_status,
+    "list": cmd_list,
+    "preset": cmd_preset,
+    "equip": cmd_equip,
+    "unequip": cmd_unequip,
+    "sync": cmd_sync,
+    "save": cmd_save,
+    "new": cmd_new,
+    "edit": cmd_edit,
+    "delete": cmd_delete,
+    "install": cmd_install,
+    "uninstall": cmd_uninstall,
+    "doctor": cmd_doctor,
+}
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    st = State(Path.cwd())
+    try:
+        DISPATCH[args.action](st, args)
+    except SystemExit:
+        raise
+    except Exception as e:  # unexpected -> exit 1 (SKILL relays verbatim)
+        refuse(args, "CLI_ERROR", f"{type(e).__name__}: {e}", EX_ERR)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""A fake `claude` for L1 unit tests. Records calls and mutates the fixture's
+CLAUDE_CONFIG_DIR files the same way the real CLI would (as measured), so the
+engine's CLI layer can be exercised without the real binary.
+
+Supported: plugin enable|disable|install|uninstall  and  plugin marketplace add.
+
+Test-only marketplace convention for `marketplace add`:
+    test://<mpname>/<plugin1>,<plugin2>,...
+creates a marketplace named <mpname> whose installLocation holds a
+marketplace.json declaring those plugins. This drives the URL install flow
+(single plugin) and CHOICE_REQUIRED (many plugins).
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+CFG = Path(os.environ["CLAUDE_CONFIG_DIR"])
+LOG = CFG / "fake-claude.log"
+
+
+def load(p, d):
+    try:
+        return json.loads(p.read_text())
+    except Exception:
+        return d
+
+
+def save(p, o):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(o, indent=2) + "\n")
+
+
+def main():
+    args = sys.argv[1:]
+    with LOG.open("a") as f:
+        f.write(" ".join(args) + "\n")
+
+    if not args or args[0] != "plugin":
+        print("fake-claude: only `plugin` supported", file=sys.stderr)
+        return 1
+    a = args[1:]
+    sub = a[0] if a else ""
+
+    settings = CFG / "settings.json"
+    installed = CFG / "plugins" / "installed_plugins.json"
+    known = CFG / "plugins" / "known_marketplaces.json"
+
+    def scope_of(rest):
+        if "--scope" in rest:
+            return rest[rest.index("--scope") + 1]
+        return "user"
+
+    if sub in ("enable", "disable"):
+        pid = a[1]
+        s = load(settings, {})
+        s.setdefault("enabledPlugins", {})[pid] = sub == "enable"
+        save(settings, s)
+        print(f"✔ Successfully {sub}d plugin: {pid}")
+        return 0
+
+    if sub in ("install", "i"):
+        pid = a[1]
+        inst = load(installed, {"version": 2, "plugins": {}})
+        inst.setdefault("plugins", {}).setdefault(pid, []).append(
+            {
+                "scope": scope_of(a),
+                "installPath": str(CFG / "plugins" / "cache" / pid.replace("@", "/")),
+                "version": "0.0.0",
+            }
+        )
+        save(installed, inst)
+        s = load(settings, {})
+        s.setdefault("enabledPlugins", {})[pid] = True
+        save(settings, s)
+        print(f"✔ Installed plugin: {pid}")
+        return 0
+
+    if sub in ("uninstall", "remove"):
+        pid = a[1]
+        inst = load(installed, {"version": 2, "plugins": {}})
+        sc = scope_of(a)
+        entries = inst.get("plugins", {}).get(pid, [])
+        remaining = [e for e in entries if e.get("scope") != sc]
+        if remaining:
+            inst["plugins"][pid] = remaining
+        else:
+            inst.get("plugins", {}).pop(pid, None)
+        save(installed, inst)
+        if sc == "user":
+            s = load(settings, {})
+            s.get("enabledPlugins", {}).pop(pid, None)
+            save(settings, s)
+        print(f"✔ Uninstalled plugin: {pid} (scope {sc})")
+        return 0
+
+    if sub == "marketplace" and len(a) >= 3 and a[1] == "add":
+        src = a[2]
+        # test://<mpname>/<p1>,<p2>
+        if src.startswith("test://"):
+            body = src[len("test://"):]
+            mpname, _, plist = body.partition("/")
+            plugins = [x for x in plist.split(",") if x]
+        else:
+            mpname = Path(src).name.replace(".git", "") or "market"
+            plugins = ["plugin"]
+        loc = CFG / "plugins" / "marketplaces" / mpname
+        save(
+            loc / ".claude-plugin" / "marketplace.json",
+            {"name": mpname, "plugins": [{"name": p, "source": "."} for p in plugins]},
+        )
+        km = load(known, {})
+        km[mpname] = {
+            "source": {"source": "github", "repo": f"x/{mpname}"},
+            "installLocation": str(loc),
+        }
+        save(known, km)
+        print(f"✔ Added marketplace: {mpname}")
+        return 0
+
+    print(f"fake-claude: unhandled: {' '.join(a)}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
