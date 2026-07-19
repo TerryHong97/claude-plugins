@@ -25,7 +25,7 @@ claude plugin install <name>@terryhong97
 .claude-plugin/marketplace.json   카탈로그 — 어떤 플러그인이 여기 있는지 + 각자의 소개 문구
 plugins/<name>/                   플러그인 하나당 폴더 하나: 코드·README·LICENSE·CHANGELOG
 docs/<name>/                      설계·엔지니어링 문서. Claude Code가 플러그인 컴포넌트로
-                                  스캔하지 않도록 플러그인 폴더 밖에 둔다
+                                  스캔하지 않도록 플러그인 폴더 밖에 둡니다
 ```
 
 각 플러그인은 독립적으로 버전을 매기고 릴리스합니다 — 저장소 전역 버전 없이 `loadout--v0.1.2`
