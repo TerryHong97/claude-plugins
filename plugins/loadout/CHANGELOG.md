@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Plugin skeleton: manifest, root skill, MIT license.
 - `install`/`uninstall` actions. Unlike a vanilla `claude plugin install`, these disable the
   plugin at user scope afterwards — which is what makes it eligible for a preset rather than
-  something forced on every worktree. `install` takes a GitHub link.
+  something forced on every worktree. `install` takes a GitHub link and a tier (`native`/`resident`/`guest`); if the tier is
+  missing, the user must be asked.
 - `docs/loadout/DESIGN.md` — the full design, its measurements, and its dead ends.
 
 ### Changed

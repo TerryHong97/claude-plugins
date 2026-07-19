@@ -79,7 +79,7 @@ bugfix    → 워크트리 12, 13, 14
 ```
 team | mine                                    ← 권한: 팀이 정하나, 내가 정하나
 mine ┌ native    어디든 무조건                  ← 넓이가 줄어드는 순서
-     ├ resident  워크트리라면 무조건
+     ├ resident  loadout을 쓴 워크트리마다
      └ guest ┌ booked   프리셋에 등록됨 (저장·반복)    ← "이 워크트리" 안에서
              └ walk-in  임시로 붙임 (일회)             저장이냐 임시냐
 ```
@@ -88,11 +88,13 @@ mine ┌ native    어디든 무조건                  ← 넓이가 줄어드�
 |---|---|---|---|
 | **team** | 팀이 커밋한 바탕 | 팀이 `.claude/settings.json`에 커밋 | git(팀 소유). **내가 관리 안 함** |
 | **native** | 어디든 무조건 (loadout처럼) | 유저 스코프 enable = 마스터 스위치(§4.6.1 규칙 A) | `presets.json`의 `_native` + 유저 스코프 |
-| **resident** | 내가 일하는 모든 워크트리에 | loadout이 워크트리마다 프로젝트 스코프에 씀 | `presets.json`의 `_resident` |
+| **resident** | **loadout을 쓴** 모든 워크트리에 | 엔진의 **모든 쓰기 액션이 실행 시마다 재적용** | `presets.json`의 `_resident` |
 | **booked** | 이 워크트리에, 프리셋에 등록되어 | 걸린 프리셋의 멤버라서 | `presets.json`의 프리셋 정의 |
 | **walk-in** | 이 워크트리에, 임시로 | `attach`로 낱개로 붙임 | `_loadout.walk_in`(워크트리별) |
 
-**거처 비유로 읽으면 한 그림이다:** `native`(원주민 — 태생부터 어디든) → `resident`(거주자 — 워크트리마다 산다) → `guest`(손님 — 이 워크트리에 왔다). 손님은 다시 `booked`(예약하고 온 단골 = 저장·반복)와 `walk-in`(예약 없이 그때만 = 임시)으로 갈린다. **loadout 자신이 첫 `native`다** — 그래서 어디서든 부를 수 있다(§10).
+**거처 비유로 읽으면 한 그림이다:** `native`(원주민 — 태생부터 어디든) → `resident`(거주자 — 전입신고한 워크트리마다 산다) → `guest`(손님 — 이 워크트리에 왔다). 손님은 다시 `booked`(예약하고 온 단골 = 저장·반복)와 `walk-in`(예약 없이 그때만 = 임시)으로 갈린다. **loadout 자신이 첫 `native`다** — 그래서 어디서든 부를 수 있다(§10).
+
+**resident의 약속 범위 (2026-07-17 5차 확정):** "모든 워크트리"가 아니라 **"loadout을 쓴 모든 워크트리"**다. 갓 만든 워크트리는 **첫 loadout 액션이 있어야**(무엇이든 — 프리셋 적용이든 walk-in 하나든) resident가 켜진다 — **거주자는 전입신고가 필요하다.** 대신 **엔진의 모든 쓰기 액션은 실행 시마다 `_resident`를 재적용**하므로, 프리셋 설정과 무관하게 loadout이 지나간 워크트리에는 항상 resident가 있다. 이렇게 좁힌 이유: 유일한 자동 실행 지점인 SessionStart 훅은 읽기 전용이고(§9.1), 몰래 쓰는 자동화는 §15가 폐기한 철학이다. **즉시·어디든이 필요하면 그건 resident가 아니라 native다.**
 
 **두 층위를 구분하라 — 여기가 가장 헷갈리는 지점이다.**
 
@@ -1216,7 +1218,7 @@ SessionStart 훅이 첫 줄에 상태를 띄운다(§9).
 
 | 구분 | 명령 | 하는 일 |
 |---|---|---|
-| **가져오기** | `loadout:install <github|plugin@mp>` | **★ 신설.** 설치 **+ 즉시 유저 스코프 비활성화.** 멱등 |
+| **가져오기** | `loadout:install <github|plugin@mp> <층위>` | **★ 신설.** 설치 + 층위 배치(native/resident/guest). **층위 미지정 시 반드시 묻는다**(결정 38). 멱등 |
 | | `loadout:uninstall <plugin@mp>` | **★ 신설.** 제거 + 프리셋 정의에서 참조 정리. **인자는 플러그인 ID다**(GitHub 링크가 아니다 — 지울 때는 이미 설치된 것을 이름으로 지목한다). **확인 필수** |
 | **적용** | `loadout:preset <이름>` | 프리셋 적용. 리셋 후 적용이라 전환도 동일 |
 | | `loadout:sync` | 팀 변경 받기 (skip-worktree가 pull을 막았을 때) |
@@ -1317,12 +1319,16 @@ loadout install       →  설치 + 유저 스코프 OFF   ← 프리셋 '후보
 **GitHub 링크를 받는 것이 기본 경로다**(사용자: "99%는 깃헙 링크가 온다"). `marketplace add`가 URL·경로·GitHub repo를 직접 받는다(§3.13).
 
 ```
-loadout:install https://github.com/foo/bar
+loadout:install <github-링크 | plugin@mp> <native|resident|guest>
+  0. 층위 인자가 없으면 → 엔진이 거부. 스킬/커맨드가 사용자에게 묻고 재실행 (결정 38)
   1. 인벤토리에 이미 있나?          → 있으면 설치 건너뜀 (재설치 안 함)
   2. 없으면 marketplace add <링크>  → install --scope user
-  3. ★ 즉시 disable --scope user     (설치가 켜버렸으므로 — §3.13 ③)
-  4. 프로젝트 스코프에 바닐라 설치가 남긴 true 가 있으면 정리 → _loadout.walk_in 로 편입
-  5. 이제 프리셋 후보다
+  3. ★ 층위 배치 (설치가 유저 스코프를 켜버렸으므로 — §3.13 ③):
+       guest    → disable --scope user                       (프리셋 후보)
+       resident → disable --scope user + _resident 등재
+       native   → 유저 스코프 유지 + _native 등재             (유저 스코프 쓰기 허용 경로 — 결정 25)
+  4. 프로젝트 스코프에 바닐라 설치가 남긴 true 가 있으면 정리 → _loadout.walk_in 으로 편입
+  5. 층위대로 산다 — guest 는 프리셋·walk-in 후보, resident/native 는 즉시 발효
 ```
 
 **멱등하다.** 이미 설치돼 있으면 스코프 정리만 한다. **중복 설치는 무해함이 실측됐다**(§3.13 — 레코드가 배열에 쌓이고 `installPath`는 공유). 그래서 4번이 안전하다.
@@ -1436,7 +1442,7 @@ onConflict=team   → 건너뛰고 "7번은 팀이 막아서 제외" 보고
 ```
 ~/.claude/plugins/installed_plugins.json   → 실제 설치 목록
 ~/.claude/settings.json                    → 유저 스코프 enabledPlugins
-~/.claude/loadout/presets.json            → 정의 + _resident + _ignore
+~/.claude/loadout/presets.json            → 정의 + _resident + _native
 <cwd>/.claude/settings.json                → 이 워크트리의 _loadout
 ```
 
@@ -1447,7 +1453,7 @@ onConflict=team   → 건너뛰고 "7번은 팀이 막아서 제외" 보고
 | # | 감지 | 비교 대상 |
 |---|---|---|
 | 1 | 로드아웃 증발 | 워크트리인데 `_loadout` 없음 |
-| 2 | UI 설치 오염 | 유저 `settings.json`에 `true` (loadout 자신·`_ignore` 제외) |
+| 2 | UI 설치 오염 | 유저 `settings.json`에 `true` (loadout 자신·`_native` 등재분 제외) |
 | 3 | 좀비 ID | `presets.json`의 ID ∉ `installed_plugins.json` |
 | 4 | 메인 오염 | 메인인데 `_loadout` 있음 |
 | 5 | 저장소 local 오염 | `<repo>/.claude/settings.local.json`에 `enabledPlugins` |
@@ -1545,7 +1551,7 @@ doctor
 → "유저 스코프에 관리되지 않는 플러그인 1개: superpowers.
    모든 워크트리에 켜져서 프리셋 격리를 깹니다. 어떻게 할까요?
    [1] native 로 유지 (loadout처럼 진짜 어디서나. _native 에 기록해서 관리)
-   [2] resident 로 (내가 일하는 워크트리마다 켜되, 필요하면 뺄 수 있게)
+   [2] resident 로 (loadout을 쓴 워크트리마다 켜되, 필요하면 뺄 수 있게)
    [3] 그냥 끔 (booked/walk-in 으로만, 즉 프리셋으로만 관리)"
 ```
 
@@ -1609,15 +1615,18 @@ doctor
 22. **테스트는 loadout 저장소가 아니라 실제 프로젝트의 워크트리에서** 한다(§5.3.3).
 23. **릴리스는 네이티브 `claude plugin tag`를 쓴다**(2026-07-17). 자체 버전 동기화 스크립트를 만들지 않는다 — 3곳 중 2곳을 네이티브가 대조하고, 나머지 하나는 어긋나도 표시만 이상하다(§5.4.1). **배포는 `main` push이며 태그는 검증 고리이지 배포 경로가 아니다**(§3.8).
 24. **CI는 첫 릴리스 이후에 붙인다**(2026-07-17). `validate --strict` + `tag --dry-run` + 셸 테스트 + `claude plugin eval`. eval은 **스킬 의도 판정과 오탐 방어를 검증하는 유일한 수단**이라 `tests/`로 대체되지 않는다(§5.4.2).
-25. **`bin/loadout`은 `enable`/`disable`에 항상 `--scope project`를 명시한다**(2026-07-17). 그 두 명령의 기본값은 `install`의 `user`가 아니라 **`auto-detect`**다(§3.9). 자동 판정에 맡기면 어느 파일에 쓸지 통제할 수 없고, 이 설계 전체가 "어느 스코프에 쓰는가"에 달려 있다.
+25. **`bin/loadout`은 `enable`/`disable`에 `--scope`를 항상 명시한다(auto-detect 금지)**(2026-07-17, 5차 개정). 기본값이 `auto-detect`라(§3.9) 자동 판정에 맡기면 어느 파일에 쓸지 통제할 수 없고, 이 설계 전체가 "어느 스코프에 쓰는가"에 달려 있다. **값은 액션에 따라 다르다** — `preset`/`attach`/`detach` 등 로드아웃 조작은 `project`, **`install`의 뒷정리와 native 편입 두 경로만 `user`.** 그 외 어떤 코드도 유저 스코프에 쓰면 안 되며, **쓰기 직후 검증(§10의 3층 방어와 같은 방식)으로 이를 확인한다.** (이전 판 "항상 project"는 native 위상과 모순이라 개정)
 26. **훅은 `hooks/hooks.json`(선언) + `hooks-handlers/`(핸들러) 구조로 쓴다**(2026-07-17). 스캐폴드 표준이며(§3.9), 런타임이 `hooks/hooks.json`을 스키마 검증한다. 핸들러는 `python3`을 쓴다 — 스캐폴드 기본값 `bun`은 사용자 환경에 없을 수 있고(스캐폴드 주석이 직접 경고), §9.1이 하는 일이 JSON 4개 파싱이라 `python3`이면 충분하다.
 27. **마켓플레이스 엔트리에 `relevance`를 쓰지 않는다**(2026-07-17). 추천 신호(`cli`/`hosts`/`filesRead`/`manifestDeps`/`cwd`)는 특정 스택을 겨냥하는 플러그인용인데, **loadout은 어느 저장소에서든 떠야 한다**(§5.1). 신호가 성립하지 않는다.
 28. **`metadata.version`을 쓰지 않는다**(2026-07-17, 3차). 1:N에서 "마켓플레이스 버전"은 의미가 없고, 참조 사례는 `metadata` 블록 자체가 없다(§3.11). 결과로 version이 2곳으로 줄고 **`tag`·`validate`가 둘 다 대조하므로 사각지대가 0이 된다**(§5.4.1). §16의 리스크 한 항목이 이걸로 사라졌다.
 29. **`README`·`LICENSE`는 플러그인마다 둔다. `CHANGELOG`도 플러그인 단위다. `docs/`는 저장소 루트에 둔다**(2026-07-17, 3차). 앞의 둘은 네이티브 표준이고(40/51, 39/51 — §3.11), `CHANGELOG`는 표준에 없지만(0/51) §1.1의 목표상 필요하며 플러그인 단위여야 1:N에서 의미가 성립한다. `docs/`를 플러그인 안에 넣으면 스캔된다(§5.3).
-31. **`install`/`uninstall`을 둔다. `adopt`을 폐기한다**(2026-07-17, 4차). 결정 13의 반전 — 근거는 §7.4. `install`은 **GitHub 링크를 기본 인자로** 받고(사용자: "99%는 깃헙 링크가 온다"), **멱등하며**(중복 설치 무해 — §3.13 실측), 반드시 **설치 직후 `disable --scope user`**를 한다. 이게 바닐라와 갈리는 유일하고 결정적인 지점이다.
+31. **`install`/`uninstall`을 둔다. `adopt`을 폐기한다**(2026-07-17, 4차). 결정 13의 반전 — 근거는 §7.4. `install`은 **GitHub 링크를 기본 인자로** 받고(사용자: "99%는 깃헙 링크가 온다"), **멱등하며**(중복 설치 무해 — §3.13 실측), 반드시 **설치 직후 층위 배치**를 한다(5차 보정: guest/resident는 `disable --scope user`, native만 유저 스코프 유지+`_native` 기록 — 결정 38). 바닐라와 갈리는 결정적 지점이다.
 32. **`add`/`drop`을 `attach`/`detach`로 개명한다**(2026-07-17, 4차). `add`가 `install`과 헷갈렸다(사용자 지적). 셋은 층이 다르다 — `install`(이 컴퓨터로 가져옴) / `attach`(이 워크트리에만 임시로) / `preset`(프리셋 통째로). `attach`는 loadout 은유(총기 부착물)에 맞고 `install`과 층이 다름이 어휘로 드러난다.
 33. **`doctor`에 `--fix`를 둔다**(2026-07-17, 4차). `adopt`의 일괄 수습 역할을 흡수한다. 새 동사가 아니라 플래그라 `doctor` 출력에서 바로 보인다 — 발견 가능성이 오히려 낫다.
 35. **플러그인이 켜지는 이유는 정확히 다섯 위상이다 — team · native · resident · booked · walk-in**(2026-07-17, 5차). 실측(§4.6.1)으로 스코프 병합이 확정됐다 — 유저 true 는 모든 워크트리에 새고(규칙 A), 프로젝트 false 가 유저 true 를 이긴다(규칙 B). `native`(유저 스코프, 어디든)와 `resident`(loadout이 워크트리마다 씀)는 다른 위상이다 — native는 갓 만든 워크트리·메인·비-git 폴더에도 즉시 켜지고 resident는 아니다. loadout은 규칙 A로 부트스트랩되는 **첫 `native`**이고, 다른 유저-스코프-켜짐 플러그인은 doctor가 **세 갈래**(native 유지 / resident 편입 / 끔 — §10.2)로 처리한다. **핵심은 native와 "표류"가 같은 상태이고 `_native` 기록 여부만 다르다는 것.**
+37. **엔진·훅의 런타임은 python3 단일이다**(2026-07-17, 5차). bash는 Windows를 배제하고, node/bun은 설치가 보장되지 않는다. python3는 훅이 이미 요구한다(결정 26). README에 요구사항을 명시하고 **Windows는 known limitation으로 정직하게 문서화한다**(§16).
+38. **`install`은 층위 인자를 요구한다 — `native`/`resident`/`guest`**(2026-07-17, 5차, 사용자 결정). **층위가 명시되지 않으면 엔진이 거부하고, 스킬/커맨드는 반드시 사용자에게 물은 뒤 재실행한다.** guest = 설치 + 전부 OFF(프리셋 후보), resident = `_resident` 등재, native = 유저 스코프 유지 + `_native` 등재. 어느 경로든 바닐라 설치가 남긴 활성화 찌꺼기를 정리한다(§7.4).
+
 36. **위상 이름은 거처(residency) 계열, 그릇 이름은 `preset`**(2026-07-17, 5차). `native`/`resident`/`guest`(booked·walk-in)가 "왜 켜졌나"(플러그인 상태)를 named하고, `preset`은 "묶음"(그릇)을 named한다 — 두 층위다(§1.2.1, §17.5). 데이터 키: `_native`·`_resident` 리스트, `_loadout.{preset, walk_in}`. `loadout` 자신은 엔진의 **자기참조점 넷**(preset·save·doctor·status)에서 `${CLAUDE_PLUGIN_ROOT}` id로 예외 처리된다(§10.1).
 
 34. **13개 액션 전부 `commands/` 항목을 갖는다 — 자동완성에 예외를 두지 않는다**(2026-07-17, 4차, 사용자 결정). command도 자동완성됨이 확인됐다(§14.1). "자동완성에 뜨는가"(항목 존재)와 "`!`로 즉시 실행하는가"(가역성)는 별개 축이라, `new`·`edit`·`delete`·`uninstall`도 항목은 두되 본문에서 확인/입력을 거친다. 하위 스킬은 없다.
@@ -1796,6 +1805,7 @@ new edit delete uninstall
 - **always-on 2.5k 토큰**(2026-07-17 3차 신설): 스킬 13개가 매 세션 description을 싣는다(§5.6). 발견 가능성의 대가로 받아들였지만, **이건 loadout을 켠 모든 워크트리가 항상 낸다.** 플러그인 하나가 컨텍스트를 아끼자고 만든 도구인데 자기가 2.5k를 쓰는 것은 **목적과 마찰**한다. 하위를 command로 바꾸면 on-invoke는 줄지만 always-on은 description 길이 함수라 안 준다(§14.3) — **줄이는 유일한 길은 스킬 수를 줄이거나 description을 짧게 쓰는 것이고, 후자는 곧 방어를 줄이는 것이다.**
 - **`main` push = 즉시 배포**: 릴리스라는 별도 관문이 없다(§3.8). 태그도 version도 배포를 막지 못하므로, **미완성 코드를 `main`에 올리면 그 순간 사용자에게 나간다.** 브랜치 규율이 유일한 방어다. 저장소가 개인 소유라 셀프 머지가 자유롭다는 점에서 실제 리스크다.
 - **★ 팀 원본에 `loadout:false`가 박히는 경우**(2026-07-17 5차, 실측으로 실재 확인): 규칙 B(프로젝트 false > 유저 true)로 loadout이 자기를 끈다. 팀이 `.claude/settings.json`에 loadout을 명시적으로 끄면(가능성은 낮지만 도달 가능) `preset`의 기준선 리셋이 그걸 그대로 쓴다. §10 4층 방어(자기 id는 false로 안 씀)가 막지만, **이건 §10이 상상한 위험이 아니라 실측된 규칙의 직접 귀결**이다 — 방어를 지우면 안 되는 이유가 더 단단해졌다.
+- **Windows 미지원 (known limitation)**: 엔진·훅이 python3 단일이다(결정 37). README에 요구사항으로 명시하고, Windows 지원 요구가 실제로 들어오면 그때 검토한다.
 - **버전 의존성**: 모든 실측은 2.1.211 기준이다. Claude Code가 스코프 해석을 바꾸면 §2.1이 다시 뒤집힐 수 있다. `doctor`가 핵심 가정을 런타임에 검증하는 것을 고려할 만하다.
 
 ---
@@ -1935,7 +1945,7 @@ loadout   이 워크트리에 실제로 걸린 구성    = preset + walk-in    �
 
 ```
 native    (was pinned)   원주민   태생부터 어디든        ← loadout 이 첫 native
-resident  (was _always)  거주자   워크트리마다 산다
+resident  (was _always)  거주자   전입신고한 워크트리마다 산다
 guest                    손님     이 워크트리에 왔다 (부모 tier)
 ├ booked   (was preset 출처)  단골   예약하고 온다 = 저장·반복
 └ walk-in  (was extra)        뜨내기  예약 없이 그때만 = 임시
