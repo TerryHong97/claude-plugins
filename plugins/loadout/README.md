@@ -61,7 +61,7 @@ All thirteen autocomplete under `/loadout:`.
 | Command | What it does |
 |---|---|
 | `status` | What's enabled in this worktree, and the reason each plugin is on. |
-| `list` | The presets you've defined; marks which is applied here. |
+| `list` | Your presets, plus the installed plugins you can put in one (each marked with its role, or free). |
 | `preset <name>` | Apply a preset to this worktree (also how you switch). |
 | `sync` | Pull the team's baseline changes in while keeping your loadout. |
 | `equip <plugin@mp>` | Turn one installed plugin on **here only** (a walk-in). |

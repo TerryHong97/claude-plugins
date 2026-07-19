@@ -88,7 +88,7 @@ before routing:
 | `equip <plugin@marketplace>` | Equip one installed plugin in this worktree only — it becomes a **walk-in** (dropped when you switch presets, unless `--keep-walkins`). |
 | `unequip <plugin@marketplace>` | Undo an `equip`. |
 | `save <name>` | Save this worktree's current loadout as a new preset. |
-| `list` | List defined presets. |
+| `list` | List defined presets **and the installed plugins you can add** (each marked with its role — native/resident/in a preset — or nothing if it's a free candidate). This is how you see what's available before building a preset. |
 | `new <name> [--from=<name>]` | Define a new preset. |
 | `edit <name>` | Edit a preset. |
 | `delete <name>` | Delete a preset. **Confirm first.** |

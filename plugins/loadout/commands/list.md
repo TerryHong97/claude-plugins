@@ -1,5 +1,5 @@
 ---
-description: List the presets you have defined and mark which is applied here.
+description: List your presets, plus the installed plugins you can put in one.
 allowed-tools: Bash(*/bin/loadout*)
 ---
 

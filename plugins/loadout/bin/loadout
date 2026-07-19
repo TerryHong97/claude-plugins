@@ -486,16 +486,56 @@ def cmd_status(st: State, args):
     out(args, "\n".join(lines), payload)
 
 
+def _candidates(st: State):
+    """Installed plugins that can go into a preset (self excluded), each with its role."""
+    out = []
+    for pid in st.installed:
+        if st.is_self(pid):
+            continue
+        presets_in = sorted(nm for nm, members in st.presets.items() if pid in members)
+        native = pid in st.native
+        resident = pid in st.resident
+        if native:
+            role, order = "native", 0
+        elif resident:
+            role, order = "resident", 1
+        elif presets_in:
+            role, order = "in " + ", ".join(presets_in), 2
+        else:
+            role, order = "", 3
+        out.append(
+            {
+                "id": pid,
+                "mcp": st.has_mcp(pid),
+                "presets": presets_in,
+                "resident": resident,
+                "native": native,
+                "_role": role,
+                "_order": order,
+            }
+        )
+    out.sort(key=lambda c: (c["_order"], c["id"]))
+    return out
+
+
 def cmd_list(st: State, args):
     names = sorted(st.presets)
+    cands = _candidates(st)
     payload = {
         "ok": True,
         "presets": [],
+        "installed": [
+            {k: c[k] for k in ("id", "mcp", "presets", "resident", "native")}
+            for c in cands
+        ],
         "resident": st.resident,
         "native": st.native,
         "applied": st.preset_name if st.in_worktree else None,
     }
+
     lines = [f"presets ({len(names)}){'':<20}● = applied here"]
+    if not names:
+        lines.append("  (none yet)")
     for nm in names:
         members = st.presets[nm]
         missing = [m for m in members if not st.is_installed(m)]
@@ -506,11 +546,24 @@ def cmd_list(st: State, args):
         payload["presets"].append(
             {"name": nm, "count": n, "applied": mark == "●", "missing": missing}
         )
+
+    lines.append("")
+    lines.append(f"installed ({len(cands)}){'':<21}role = where it's already used")
+    if not cands:
+        lines.append("  (none — install one with: install <url> guest)")
+    width = max([len(c["id"]) for c in cands] + [0])
+    for c in cands:
+        parts = []
+        if c["_role"]:
+            parts.append(c["_role"])
+        if c["mcp"]:
+            parts.append("MCP")
+        ann = " · ".join(parts)
+        lines.append(f"  {c['id']:<{width}}  {ann}".rstrip())
+
     res = ", ".join(st.resident) if st.resident else "(none)"
     nat = ", ".join(st.native) if st.native else "(none besides loadout)"
     lines.append(f"resident: {res}   native: {nat}")
-    if not names:
-        lines = ["no presets defined yet", 'hint: new <name> --plugins a@b,c@d']
     out(args, "\n".join(lines), payload)
 
 

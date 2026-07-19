@@ -5,6 +5,17 @@ All notable changes to this plugin are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- `list` now also shows the **installed candidate plugins** — the pool you can put in a
+  preset — not just the presets. Each is annotated with its role (`native`, `resident`,
+  `in <preset>`) or left blank when it's a free candidate; loadout itself is excluded.
+  Fills the gap where a first-time user had no command to answer "what can I add to a
+  preset?" (`new` created an empty preset without offering candidates). `--json` gains an
+  `installed` array.
+
 ## [0.1.0] - 2026-07-19
 
 First release. Tagged `loadout--v0.1.0`.

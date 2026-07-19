@@ -163,13 +163,31 @@ worktree wt-be · preset: backend · mode: exclusive
 
 ### 2.3 `list` (읽기 전용)
 
+프리셋 목록 + **설치된 후보 플러그인**을 함께 보인다(보정 2026-07-19: 프리셋을 처음
+만들 때 "무엇을 넣을 수 있나"를 보여주는 커맨드가 없다는 공백 — `list`가 프리셋과 후보를
+한 곳에서 보이도록 확장. 14번째 액션을 만들지 않는다). 후보 = `installed_plugins.json`의
+설치 목록에서 자기 자신(loadout) 제외. 각 후보엔 이미 맡은 역할을 단다 — `native` /
+`resident` / `in <preset,…>` / (역할 없음 = 아직 아무 프리셋에도 안 쓰인 빈 후보) — 그리고
+MCP 보유 시 `· MCP`.
+
 ```
 presets (3)                          ● = applied here
   ● backend    2 plugins
     frontend   1 plugin
     bugfix     3 plugins (1 not installed: old-tool@gone)
-resident: superpowers@…   native: (none besides loadout)
+
+installed (6)                        role = where it's already used
+  awesome@…            native
+  superpowers@…        resident
+  feature-dev@…        in backend
+  supabase@…           in backend · MCP
+  frontend-design@…    in frontend
+  vercel@…             · MCP
+resident: superpowers@…   native: awesome@…
 ```
+
+정렬: native → resident → in-preset → 빈 후보, 같은 그룹은 id 순. `--json`에
+`"installed":[{"id","mcp","presets":[…],"resident":bool,"native":bool}]` 추가.
 
 ### 2.4 `doctor [--fix]` (읽기 / `--fix`는 쓰기)
 
